@@ -93,7 +93,7 @@ async def run_text(session, a, rec):
         for c in chunks:
             turns, mt = fit_interleave(
                 history, c, a.max_tokens, a.max_model_len,
-                seconds_to_tokens(a.interleave_max_s), a.min_gen_tokens, a.max_retain)
+                seconds_to_tokens(a.interleave_max_s), a.min_gen_tokens, a.max_retain, voice)
             r = await complete(session, a.api, a.key, a.model,
                                build_prompt(turns, voice, c), mt, a.temperature, a.rep_pen)
             r['history_turns'] = len(turns)

@@ -261,13 +261,15 @@ def estimate_text_tokens(text: str) -> int:
 
 
 def estimate_turn_tokens(turn: Turn) -> int:
-    return len(turn.tokens) + estimate_text_tokens(turn.text) + TURN_SPECIAL_TOKENS
+    # build_prompt writes "{voice}: {text}"; uncounted, the speaker prefix ate the whole
+    # overestimate on Chinese text (~1 token per char) and vLLM 400'd mid-stream.
+    return len(turn.tokens) + estimate_text_tokens(f'{turn.voice}: {turn.text}') + TURN_SPECIAL_TOKENS
 
 
-def estimate_prompt_tokens(turns: list[Turn], text: str) -> int:
+def estimate_prompt_tokens(turns: list[Turn], text: str, voice: str = '') -> int:
     return (
         sum(estimate_turn_tokens(t) for t in turns)
-        + estimate_text_tokens(text)
+        + estimate_text_tokens(f'{voice}: {text}')
         + NEW_TURN_SPECIAL_TOKENS
     )
 
@@ -280,6 +282,7 @@ def fit_interleave(
     retain_max_tokens: int,
     min_gen_tokens: int,
     max_retain: int = 0,
+    voice: str = '',
 ) -> tuple[list[Turn], int]:
     """Choose the history that fits the LM window and the `max_tokens` to send with it.
 
@@ -293,14 +296,14 @@ def fit_interleave(
     max_tokens = max(1, int(max_tokens))
     turns = retain_last(turns, max_retain)
     gen_floor = min(max_tokens, max(1, int(min_gen_tokens)))
-    new_turn = estimate_text_tokens(text) + NEW_TURN_SPECIAL_TOKENS
+    new_turn = estimate_prompt_tokens([], text, voice)
     budget = min(retain_max_tokens, max_model_len - new_turn - gen_floor - LM_WINDOW_MARGIN)
     turns = trim_turns(turns, budget)
     # the trim budgets speech tokens; the turns' text costs LM tokens too, so drop
     # oldest turns until the full prompt estimate leaves the generation floor.
-    while turns and estimate_prompt_tokens(turns, text) + gen_floor + LM_WINDOW_MARGIN > max_model_len:
+    while turns and estimate_prompt_tokens(turns, text, voice) + gen_floor + LM_WINDOW_MARGIN > max_model_len:
         turns = turns[1:]
-    room = max_model_len - estimate_prompt_tokens(turns, text) - LM_WINDOW_MARGIN
+    room = max_model_len - estimate_prompt_tokens(turns, text, voice) - LM_WINDOW_MARGIN
     return turns, max(1, min(max_tokens, room))
 
 

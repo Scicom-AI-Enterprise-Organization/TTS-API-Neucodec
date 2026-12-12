@@ -13,6 +13,7 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 import json
+import re
 import threading
 import time
 
@@ -209,6 +210,20 @@ class TestFit:
         assert len(turns) == 5 and total_tokens(turns) == 750
         assert estimate_prompt_tokens(turns, 'x' * 43) + mt <= self.MAX_MODEL_LEN
         assert mt > 1000                            # plenty of generation room left
+
+    def test_estimate_counts_every_prompt_character_speaker_prefix_included(self):
+        """Chinese text is ~1 LM token per char, so the speaker prefix is the only slack
+        left: uncounted, 5 Chinese turns as TM_English_Normal 400'd on b300 (2026-12-12)."""
+        voice = 'TM_English_Normal'
+        history = [turn(150, text='您的报告编号是一七二一五五三。请问这样对吗？', voice=voice, ts=i)
+                   for i in range(5)]
+        text = '这个地址的邮编是四零一五零。'
+        turns, mt = fit_interleave(history, text, 3072, self.MAX_MODEL_LEN, 1000, 1000, 5, voice)
+        prompt = build_prompt(turns, voice, text)
+        speech_and_special = re.findall(r'<\|[^|]+\|>', prompt)
+        characters = len(re.sub(r'<\|[^|]+\|>', '', prompt))
+        assert estimate_prompt_tokens(turns, text, voice) >= characters + len(speech_and_special)
+        assert characters + len(speech_and_special) + mt + LM_WINDOW_MARGIN <= self.MAX_MODEL_LEN
 
 
 class TestMemoryStore:

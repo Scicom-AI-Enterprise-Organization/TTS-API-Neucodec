@@ -1757,7 +1757,7 @@ def load_interleave(key, voice, text, max_tokens, max_retain):
         turns, fitted = fit_interleave(
             select_voice(history, voice), text, max_tokens,
             LM_MAX_MODEL_LEN, INTERLEAVE_MAX_TOKENS, INTERLEAVE_MIN_GEN_TOKENS,
-            max_retain,
+            max_retain, voice,
         )
         ctx = RequestInterleave(store=interleave_store, key=key, voice=voice, text=text,
                                 turns=turns, max_retain=max_retain)
