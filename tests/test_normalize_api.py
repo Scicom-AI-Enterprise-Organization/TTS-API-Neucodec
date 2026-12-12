@@ -39,6 +39,11 @@ class TestNormalizeEndpointBasic:
         r = client.post('/v1/audio/normalize', json={'input': 'Hello world.'})
         assert r.json()['output'] == 'Hello world.'
 
+    def test_question_gets_no_period(self):
+        for text in ['Is that correct?', 'Is that correct? ', '对吗？']:
+            r = client.post('/v1/audio/normalize', json={'input': text, 'mode': 'rule'})
+            assert r.json()['output'] == text.strip()
+
     def test_markdown_bold(self):
         r = client.post('/v1/audio/normalize', json={'input': '**Selamat pagi** semua'})
         assert r.json()['output'] == 'Selamat pagi semua.'

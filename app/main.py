@@ -1538,10 +1538,11 @@ def _post_normalize(s):
     for k, v in replace_mapping.items():
         s = s.replace(k, v)
 
-    if not s.endswith(('.', '。')):     # a Chinese full stop is already a sentence end
+    s = re.sub(r'[ ]+', ' ', s).strip()
+    if not s.endswith(('.', '。', '?', '？')):     # a question already ends its sentence
         s = s + '.'
 
-    return re.sub(r'[ ]+', ' ', s).strip()
+    return s
 
 
 def normalize_malaysian_text(s, normalize_malaysian=False):
