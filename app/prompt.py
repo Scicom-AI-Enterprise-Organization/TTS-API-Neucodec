@@ -118,6 +118,14 @@ NUMBER_LANGUAGE_HINT = "This text is Malay: normalize it as Malay text."
 POSTCODE_HINT = '{written} is a postcode: read it digit by digit, "{spoken}".'
 POSTCODE_HINT_TAIL = 'Read the other numbers as usual.'
 
+# House and unit numbers: llm_normalizer.unit_hint() writes one of these per dashed number
+# in an address ("17-1, Jalan 9/23E"), the same two places as the clock hint, also when the
+# caller sent a prompt; the reply must keep the reading. Why: unhinted the LLM wrote
+# "seventeen one" (70 of 70), and the voice agent's prompt ("15-03 is fifteen oh three")
+# made it "seventeen zero one" (40 of 40, prod, 2026-12-15). With the dash said, the TTS LM
+# reads it right 8 of 8 in English and in Malay.
+UNIT_HINT = '{written} is a house or unit number: say the dash, {spoken}. Never say "oh" or "zero" for the dash.'
+
 # Strict schema for OpenAI `response_format`; guided decoding guarantees the reply
 # parses as {"normalized": str}, so the output can be fed directly to the TTS LM.
 JSON_SCHEMA = {

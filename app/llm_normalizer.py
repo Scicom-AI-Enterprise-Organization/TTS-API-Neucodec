@@ -20,7 +20,7 @@ import aiohttp
 
 from app.env import OPENAI_BASE_URL, OPENAI_API_KEY, OPENAI_MODEL_NAME, OPENAI_TIMEOUT
 from app.prompt import (SYSTEM_PROMPT, EXAMPLES, JSON_SCHEMA, CALLER_PROMPT_HEADER, CLOCK_HINT_HEADER,
-                        NUMBER_LANGUAGE_HINT, POSTCODE_HINT, POSTCODE_HINT_TAIL)
+                        NUMBER_LANGUAGE_HINT, POSTCODE_HINT, POSTCODE_HINT_TAIL, UNIT_HINT)
 from app.spoken_normalizer.core import _ADDRESS
 from app.spoken_normalizer.lang import _GENERATED, latin_scores, local_lang
 from app.spoken_normalizer.numbers import digits as spoken_digits, en_cardinal, ms_cardinal, zh_cardinal
@@ -302,6 +302,56 @@ def postcode_hint(text, context=()):
     return ' '.join([*(POSTCODE_HINT.format(written=w, spoken=s) for w, s in readings), POSTCODE_HINT_TAIL])
 
 
+# House and unit numbers ("17-1, Jalan 9/23E"): the dash is said, "seventeen dash one". Read
+# as the language of the text (or the call); when neither tells, the reading in English and
+# in Malay are both handed over and either may come back. Unlike the postcode hint this one
+# goes in with a caller prompt too: the voice agent's own prompt ("15-03 is fifteen oh
+# three") is what turned 17-1 into "seventeen zero one".
+_UNIT_NAMES = {'en': 'English', 'ms': 'Malay'}
+# 1 to 3 digit groups, two or three of them, an optional block letter in front ("A-17-1"),
+# followed by a capitalised word (the street: "17-1, Jalan") or after a unit word ("Unit
+# 15-03"), so "3-5 days ... Jalan Tun Razak" stays a range.
+_UNIT_NO = re.compile(r'(?<![A-Za-z0-9_./-])(?:[A-Za-z]{1,2}-)?(\d{1,3}(?:-\d{1,3}){1,2})(?![A-Za-z0-9_/-])(?![.,]\d)')
+_UNIT_AFTER = re.compile(r',?\s+[A-Z]')
+_UNIT_BEFORE = re.compile(r'(?i)(?<![A-Za-z])(?:no|nombor|number|unit|lot|blok|block|rumah|house|alamat|address)\.?\s*:?\s*$')
+
+
+def _unit_reading(written, lang):
+    """'17-1', 'en' -> 'seventeen dash one'; a group with a leading zero digit by digit."""
+    return ' dash '.join(spoken_digits(g, lang) if len(g) > 1 and g[0] == '0'
+                         else (en_cardinal if lang == 'en' else ms_cardinal)(int(g))
+                         for g in written.split('-'))
+
+
+def unit_readings(text, context=()):
+    """[(written, [spoken, ...])] for every dashed house or unit number in an address in
+    `text`: one reading in the text's language, or the English and the Malay one when the
+    language is unknown. Empty for Chinese and Tamil text and without an address word."""
+    if not text or _HAN_CHAR.search(text) or re.search('[஀-௿]', text):
+        return []
+    base = sentence_language(text, context)
+    langs = [base] if base in _UNIT_NAMES else list(_UNIT_NAMES)
+    if not _ADDRESS.search(text):
+        return []
+    return [(m.group(1), [_unit_reading(m.group(1), lg) for lg in langs]) for m in _UNIT_NO.finditer(text)
+            if _UNIT_AFTER.match(text, m.end()) or _UNIT_BEFORE.search(text[:m.start()])]
+
+
+def unit_hint(text, context=()):
+    """The UNIT_HINT lines for `text`, or None when it has no dashed unit number."""
+    readings = unit_readings(text, context)
+    if not readings:
+        return None
+    lines = []
+    for written, spoken in readings:
+        if len(spoken) == 1:
+            said = f'"{spoken[0]}"'
+        else:
+            said = ' or '.join(f'"{s}" in {_UNIT_NAMES[lg]}' for s, lg in zip(spoken, _UNIT_NAMES))
+        lines.append(UNIT_HINT.format(written=written, spoken=said))
+    return ' '.join(lines)
+
+
 def _english_numbers_added(text, normalized):
     """The reply has an English number word the text did not already have."""
     def count(s):
@@ -315,14 +365,16 @@ def build_messages(text, prompt=None, context=()):
     blank or None leaves the messages exactly as without it. A clock time in `text` adds its
     reading (clock_hint) the same two ways, and so does NUMBER_LANGUAGE_HINT when every number
     is read in Malay (number_language; not with a caller prompt, which decides that itself),
-    and a postcode's digit-by-digit reading (postcode_hint; not with a caller prompt either).
+    and a postcode's digit-by-digit reading (postcode_hint; not with a caller prompt either),
+    and a house or unit number's dash (unit_hint; with a caller prompt too).
     `context` is the call's earlier turns, for a text whose words cannot tell its language.
     Other text gets the messages unchanged."""
     prompt = (prompt or '').strip()
     hint = clock_hint(text)
     post = postcode_hint(text, context) if not prompt else None
+    unit = unit_hint(text, context)
     lang_hint = NUMBER_LANGUAGE_HINT if not prompt and number_language(text, context) == 'ms' else None
-    extra = [x for x in (prompt, hint, post, lang_hint) if x]
+    extra = [x for x in (prompt, hint, post, unit, lang_hint) if x]
     system = SYSTEM_PROMPT
     if prompt:
         system = f'{system}\n\n{CALLER_PROMPT_HEADER}\n{prompt}'
@@ -330,6 +382,8 @@ def build_messages(text, prompt=None, context=()):
         system = f'{system}\n\n{hint}'
     if post:
         system = f'{system}\n\n{post}'
+    if unit:
+        system = f'{system}\n\n{unit}'
     if lang_hint:
         system = f'{system}\n\n{lang_hint}'
     messages = [{'role': 'system', 'content': system}]
@@ -538,17 +592,22 @@ def mail_words(normalized):
     return _MAIL_DOMAIN.sub(domain, normalized)
 
 
-def rejected_reason(text, normalized, prompt=None, keep=(), clocks=(), number_lang=None, postcodes=()):
+def rejected_reason(text, normalized, prompt=None, keep=(), clocks=(), number_lang=None, postcodes=(), units=()):
     """Why the LLM's `normalized` reply to `text` must not be spoken, or None if it may.
 
     `clocks`: the clock_readings() handed to the LLM, each to come back whole.
     `postcodes`: the postcode_readings() handed to the LLM, the same way.
+    `units`: the unit_readings() handed to the LLM, (written, [spoken, ...]); one of each
+    must come back, also with a caller prompt.
     `number_lang`: number_language(text); 'ms' rejects English number words the text did
     not have.
     `keep`: phrases already spelled out (rules.product_names) that the reply
     must hand back unchanged. Skipped for Tamil (no digit-word list here). With a caller
     `prompt` the keep, Chinese and leftover-digit checks are off, since a prompt may ask for
     exactly that."""
+    for _, spoken in units:
+        if not any(_clock_kept(normalized, s) for s in spoken):
+            return 'unit number changed'
     if not prompt:
         squashed = ' '.join(normalized.lower().split())
         for k in keep:
@@ -572,7 +631,7 @@ def rejected_reason(text, normalized, prompt=None, keep=(), clocks=(), number_la
         return 'digits left'
     if _HAN_CHAR.search(normalized) and not _CJK_TEXT.search(text):
         return 'Chinese numerals in non-Chinese text'
-    if number_lang == 'ms' and _english_numbers_added(' '.join((text, *clocks, *postcodes)), normalized):
+    if number_lang == 'ms' and _english_numbers_added(' '.join((text, *clocks, *postcodes, *(x for _, ss in units for x in ss))), normalized):
         return 'English numbers in Malay text'
     return None
 
@@ -638,11 +697,12 @@ async def llm_normalize(text, base_url=None, api_key=None, model=None, timeout=N
     if normalized is None:
         raise LLMNormalizerError(f'unusable reply from model: {content[:500]!r}')
     normalized = mail_words(malay_hundreds(text, normalized))
-    # a clock or postcode reading handed to the LLM must come back as given (clock_hint,
-    # postcode_hint), and Malay numbers in Malay (number_language)
+    # a clock, postcode or unit-number reading handed to the LLM must come back as given
+    # (clock_hint, postcode_hint, unit_hint), and Malay numbers in Malay (number_language)
     reason = rejected_reason(text, normalized, prompt, keep, [s for _, s in clock_readings(text)],
                              number_language(text, context),
-                             [s for _, s in postcode_readings(text, context)] if not prompt else ())
+                             [s for _, s in postcode_readings(text, context)] if not prompt else (),
+                             unit_readings(text, context))
     if reason:
         raise LLMNormalizerError(f'rejected reply ({reason}): {normalized[:500]!r}')
     return normalized

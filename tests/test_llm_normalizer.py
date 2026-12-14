@@ -33,6 +33,8 @@ from app.llm_normalizer import (
     context_language,
     fallback_language,
     postcode_readings,
+    unit_readings,
+    unit_hint,
     rejected_reason,
     malay_hundreds,
     mail_words,
@@ -335,6 +337,51 @@ class TestPostcodes:
         spoken = [s for _, s in postcode_readings(ADDRESS, MALAY_CALL)]
         reason = rejected_reason(ADDRESS, reply, number_lang='ms', postcodes=spoken)
         assert (reason == 'postcode changed') is rejected
+
+
+class TestUnitNumbers:
+    """"17-1, Jalan 9/23E" came back "seventeen zero one" under the voice agent's prompt (40 of
+    40, prod, 2026-12-15) and "seventeen one" without it (70 of 70). The dash reading is
+    handed to the LLM, with a caller prompt too, and must come back."""
+
+    BARE = '17-1, Jalan 9/23E, Taman Danau Kota.'
+
+    @pytest.mark.parametrize('text,context,want', [
+        (BARE, (), [('17-1', ['seventeen dash one', 'tujuh belas dash satu'])]),
+        (BARE, MALAY_CALL, [('17-1', ['tujuh belas dash satu'])]),
+        ('Your address is 17-1, Jalan 9/23E, Taman Danau Kota.', (), [('17-1', ['seventeen dash one'])]),
+        ('Is your address A-17-1, Jalan Ampang?', (), [('17-1', ['seventeen dash one'])]),
+        ('Unit 15-03, Jalan Ampang, right?', (), [('15-03', ['fifteen dash zero three'])]),
+        ('Is it B-3-12, Jalan SS2/24, Petaling Jaya?', (), [('3-12', ['three dash twelve'])]),
+    ])
+    def test_readings(self, text, context, want):
+        assert unit_readings(text, context) == want
+
+    @pytest.mark.parametrize('text', [
+        'The score was 17-1.',                      # no address word
+        'Delivered in 3-5 days to No. 12, Jalan Tun Razak.',   # a range
+        'Date 17-1-2024, Jalan Ampang.',            # a date
+        'Call 03-1234 5678, Jalan Ampang.',         # a phone number
+        '您的地址是 17-1, Jalan 9/23E 吗？',
+    ])
+    def test_not_unit_numbers(self, text):
+        assert unit_readings(text) == []
+
+    def test_hint_goes_in_with_a_caller_prompt(self):
+        msgs = build_messages(self.BARE, prompt='This is a phone call in English. 15-03 is fifteen oh three.')
+        hint = unit_hint(self.BARE)
+        assert msgs[0]['content'].endswith(f'\n\n{hint}')
+        assert msgs[-1]['content'].splitlines()[1] == f'[{hint}]'
+
+    @pytest.mark.parametrize('reply,reason', [
+        ('seventeen zero one, Jalan nine twenty three E, Taman Danau Kota.', 'unit number changed'),
+        ('seventeen oh one, Jalan nine twenty three E, Taman Danau Kota.', 'unit number changed'),
+        ('seventeen one, Jalan nine slash twenty three E, Taman Danau Kota.', 'unit number changed'),
+        ('seventeen dash one, Jalan nine slash twenty three E, Taman Danau Kota.', None),
+        ('tujuh belas dash satu, Jalan sembilan per dua puluh tiga E, Taman Danau Kota.', None),
+    ])
+    def test_reply_check(self, reply, reason):
+        assert rejected_reason(self.BARE, reply, prompt='English call', units=unit_readings(self.BARE)) == reason
 
 
 class TestJsonSchema:
