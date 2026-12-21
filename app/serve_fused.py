@@ -87,6 +87,12 @@ def main():
     for k in ('CODEC_URL', 'PROMETHEUS_MULTIPROC_DIR'):
         core_env.pop(k, None)
     core_env.setdefault('INTERLEAVE_STORE_DIR', '/dev/shm/tts-api-core')   # the core never commits turns
+    # wan (JSON logs, OTel, Prometheus) stays on the front ends, which see every public request. In the core its
+    # per-request work (an access-log line, a span wrapping every SSE send, http_* metrics) runs for each internal
+    # /v1/completions stream and every /internal/decode chunk, in the one process the GPU loop shares a GIL with:
+    # measured c64 TTFB p95 209-213 ms without wan, 314-490 ms with it. The core keeps wan's JSON logging and its
+    # own /metrics (app/metrics.py, merged by the front ends under component=core).
+    core_env.update({'ENABLE_REQUEST_LOG': 'false', 'ENABLE_PROMETHEUS_METRICS': 'false', 'TRACE_EXCLUDE_URLS': '.'})
     # CUDA_VISIBLE_DEVICES empty: the front ends cannot open a CUDA context even by accident (each would cost
     # ~500 MB of the card and time-slice it against the core)
     fe_env = {**E, 'LM_BACKEND': 'http', 'TTS_API': CORE, 'CODEC_URL': CORE, 'PROMETHEUS_MULTIPROC_DIR': PROM_DIR,

@@ -149,7 +149,10 @@ async def _load_inprocess_lm():
 
 
 if wan is not None:
-    wan.patch(app=app)
+    # wan registers its own /metrics here, before ours below, and would shadow it. Ours (app/metrics.py) already
+    # carries wan's http_* series (same registry, or the same multiprocess dir) and, on a fused front end, the core's
+    # (component=core), so wan's goes to /metrics/wan unless METRICS_ENDPOINT says otherwise.
+    wan.patch(app=app, metrics_endpoint=os.environ.get('METRICS_ENDPOINT', '/metrics/wan'))
     # Everything below is deliberately *after* patch(), which is what configures logging:
     # an info() before it goes to an unconfigured root logger and is dropped. Also fine
     # for the middleware tweak -- Starlette does not build the middleware stack (and so

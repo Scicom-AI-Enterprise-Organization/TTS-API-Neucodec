@@ -58,10 +58,12 @@ def spread(xs, nd=3):
     return out
 
 
-async def one_request(session, url, text, voice, temperature, max_tokens, timeout):
+async def one_request(session, url, text, voice, temperature, max_tokens, timeout, mode=''):
     """One streamed pcm request. Returns per-request latencies, or an error row."""
     payload = {'input': text, 'voice': voice, 'response_format': 'pcm', 'stream': True,
                'temperature': temperature, 'max_tokens': max_tokens}
+    if mode:
+        payload['mode'] = mode   # normalizer mode (rule / spoken / llm); unset = the server's default
     t0 = time.perf_counter()
     ttfb = None
     n = 0
@@ -99,7 +101,7 @@ async def run_level(session, args, texts, conc):
             except asyncio.QueueEmpty:
                 return
             rows.append(await one_request(session, args.url, text, args.voice,
-                                          args.temperature, args.max_tokens, args.timeout))
+                                          args.temperature, args.max_tokens, args.timeout, args.mode))
 
     t0 = time.perf_counter()
     await asyncio.gather(*(worker() for _ in range(conc)))
@@ -211,6 +213,7 @@ def main():
     p.add_argument('--timeout', type=float, default=300.0)
     p.add_argument('--warmup', type=int, default=6)
     p.add_argument('--texts', default='', help='one line per utterance; default: bench/evalset.py')
+    p.add_argument('--mode', default='', help="normalizer mode per request (rule / spoken / llm); default: the server's")
     p.add_argument('--label', default='run')
     p.add_argument('--out', default='')
     args = p.parse_args()
