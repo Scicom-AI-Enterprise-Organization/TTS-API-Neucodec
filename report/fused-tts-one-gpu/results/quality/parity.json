@@ -1,0 +1,775 @@
+{
+ "exact": {
+  "speaker list": [
+   1,
+   0
+  ],
+  "normalize mode=rule": [
+   12,
+   0
+  ],
+  "normalize mode=spoken": [
+   12,
+   0
+  ],
+  "tokens: normalized text": [
+   24,
+   0
+  ],
+  "tokens: LM prompt": [
+   24,
+   0
+  ],
+  "tokens: response keys": [
+   24,
+   0
+  ],
+  "tokens: finish_reason": [
+   24,
+   0
+  ],
+  "interleave: turn prompts (speech tokens masked)": [
+   0,
+   2
+  ],
+  "interleave: stored state + delete": [
+   2,
+   0
+  ],
+  "audio wav stream=True audio: status": [
+   6,
+   0
+  ],
+  "audio wav stream=True audio: content-type": [
+   6,
+   0
+  ],
+  "audio wav stream=True audio: header names": [
+   0,
+   6
+  ],
+  "audio wav stream=True audio: WAV header": [
+   6,
+   0
+  ],
+  "audio wav stream=False audio: status": [
+   6,
+   0
+  ],
+  "audio wav stream=False audio: content-type": [
+   6,
+   0
+  ],
+  "audio wav stream=False audio: header names": [
+   0,
+   6
+  ],
+  "audio wav stream=False audio: WAV header": [
+   6,
+   0
+  ],
+  "audio pcm stream=True audio: status": [
+   6,
+   0
+  ],
+  "audio pcm stream=True audio: content-type": [
+   6,
+   0
+  ],
+  "audio pcm stream=True audio: header names": [
+   0,
+   6
+  ],
+  "audio pcm stream=False audio: status": [
+   6,
+   0
+  ],
+  "audio pcm stream=False audio: content-type": [
+   6,
+   0
+  ],
+  "audio pcm stream=False audio: header names": [
+   0,
+   6
+  ],
+  "audio pcm stream=True sse: status": [
+   6,
+   0
+  ],
+  "audio pcm stream=True sse: content-type": [
+   6,
+   0
+  ],
+  "audio pcm stream=True sse: header names": [
+   0,
+   6
+  ],
+  "audio pcm stream=True sse: SSE event types": [
+   6,
+   0
+  ],
+  "errors: status + body": [
+   5,
+   1
+  ],
+  "errors: unknown interleave id": [
+   1,
+   0
+  ],
+  "vc wav stream=False: status": [
+   2,
+   0
+  ],
+  "vc wav stream=False: content-type": [
+   2,
+   0
+  ],
+  "vc pcm stream=True: status": [
+   2,
+   0
+  ],
+  "vc pcm stream=True: content-type": [
+   2,
+   0
+  ]
+ },
+ "stats": {
+  "normalize llm agreement": {
+   "A vs A": "12/12",
+   "A vs B": "12/12"
+  },
+  "tokens per request (mean)": {
+   "a": 346.0,
+   "b": 342.0
+  },
+  "audio seconds (mean)": {
+   "wav stream=True audio": {
+    "a": 6.85,
+    "b": 7.06
+   },
+   "wav stream=False audio": {
+    "a": 7.02,
+    "b": 7.08
+   },
+   "pcm stream=True audio": {
+    "a": 7.14,
+    "b": 6.83
+   },
+   "pcm stream=False audio": {
+    "a": 6.76,
+    "b": 7.05
+   }
+  },
+  "vc audio seconds (mean)": {
+   "a": 2.39,
+   "b": 2.48
+  }
+ },
+ "diffs": [
+  {
+   "check": "interleave: turn prompts (speech tokens masked)",
+   "detail": "TM_English_Normal",
+   "a": [
+    "<|im_start|>TM_English_Normal: Hi, thanks for calling unifi.<|speech_start|>",
+    "<|im_start|>TM_English_Normal: Hi, thanks for calling unifi.<|speech_start|><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><|im_end|><|im_start|>TM_English_Normal: How may I help you with your account today?<|speech_start|>"
+   ],
+   "b": [
+    "<|im_start|>TM_English_Normal: Hi, thanks for calling unifi.<|speech_start|>",
+    "<|im_start|>TM_English_Normal: Hi, thanks for calling unifi.<|speech_start|><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><|im_end|><|im_start|>TM_English_Normal: How may I help you with your account today?<|speech_start|>"
+   ]
+  },
+  {
+   "check": "interleave: turn prompts (speech tokens masked)",
+   "detail": "TM_Malay",
+   "a": [
+    "<|im_start|>TM_Malay: Hi, thanks for calling unifi.<|speech_start|>",
+    "<|im_start|>TM_Malay: Hi, thanks for calling unifi.<|speech_start|><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><|im_end|><|im_start|>TM_Malay: How may I help you with your account today?<|speech_start|>"
+   ],
+   "b": [
+    "<|im_start|>TM_Malay: Hi, thanks for calling unifi.<|speech_start|>",
+    "<|im_start|>TM_Malay: Hi, thanks for calling unifi.<|speech_start|><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><S><|im_end|><|im_start|>TM_Malay: How may I help you with your account today?<|speech_start|>"
+   ]
+  },
+  {
+   "check": "audio wav stream=True audio: header names",
+   "detail": "Hello! How can I help you today?",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering"
+   ]
+  },
+  {
+   "check": "audio wav stream=True audio: header names",
+   "detail": "Your balance is RM1,250.50 and the next payment of RM300 is due on 15/01/2027.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering"
+   ]
+  },
+  {
+   "check": "audio wav stream=True audio: header names",
+   "detail": "Please call 03-2241 1234 or email support@tm.com.my before 5:30pm.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering"
+   ]
+  },
+  {
+   "check": "audio wav stream=True audio: header names",
+   "detail": "The unit is at 17-1, Jalan 9/23E, Taman Sri Bahagia, 53300 Kuala Lumpur.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering"
+   ]
+  },
+  {
+   "check": "audio wav stream=True audio: header names",
+   "detail": "Is your order number A12-5590? I can check it for you.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering"
+   ]
+  },
+  {
+   "check": "audio wav stream=True audio: header names",
+   "detail": "**Note:** the 3 steps are: 1) restart, 2) wait 30 seconds, 3) try again.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering"
+   ]
+  },
+  {
+   "check": "audio wav stream=False audio: header names",
+   "detail": "Hello! How can I help you today?",
+   "a": [
+    "accept-ranges",
+    "content-type",
+    "x-correlation-id"
+   ],
+   "b": [
+    "accept-ranges",
+    "content-type"
+   ]
+  },
+  {
+   "check": "audio wav stream=False audio: header names",
+   "detail": "Your balance is RM1,250.50 and the next payment of RM300 is due on 15/01/2027.",
+   "a": [
+    "accept-ranges",
+    "content-type",
+    "x-correlation-id"
+   ],
+   "b": [
+    "accept-ranges",
+    "content-type"
+   ]
+  },
+  {
+   "check": "audio wav stream=False audio: header names",
+   "detail": "Please call 03-2241 1234 or email support@tm.com.my before 5:30pm.",
+   "a": [
+    "accept-ranges",
+    "content-type",
+    "x-correlation-id"
+   ],
+   "b": [
+    "accept-ranges",
+    "content-type"
+   ]
+  },
+  {
+   "check": "audio wav stream=False audio: header names",
+   "detail": "The unit is at 17-1, Jalan 9/23E, Taman Sri Bahagia, 53300 Kuala Lumpur.",
+   "a": [
+    "accept-ranges",
+    "content-type",
+    "x-correlation-id"
+   ],
+   "b": [
+    "accept-ranges",
+    "content-type"
+   ]
+  },
+  {
+   "check": "audio wav stream=False audio: header names",
+   "detail": "Is your order number A12-5590? I can check it for you.",
+   "a": [
+    "accept-ranges",
+    "content-type",
+    "x-correlation-id"
+   ],
+   "b": [
+    "accept-ranges",
+    "content-type"
+   ]
+  },
+  {
+   "check": "audio wav stream=False audio: header names",
+   "detail": "**Note:** the 3 steps are: 1) restart, 2) wait 30 seconds, 3) try again.",
+   "a": [
+    "accept-ranges",
+    "content-type",
+    "x-correlation-id"
+   ],
+   "b": [
+    "accept-ranges",
+    "content-type"
+   ]
+  },
+  {
+   "check": "audio pcm stream=True audio: header names",
+   "detail": "Hello! How can I help you today?",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-audio-bit-depth",
+    "x-audio-channels",
+    "x-audio-sample-rate",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-audio-bit-depth",
+    "x-audio-channels",
+    "x-audio-sample-rate"
+   ]
+  },
+  {
+   "check": "audio pcm stream=True audio: header names",
+   "detail": "Your balance is RM1,250.50 and the next payment of RM300 is due on 15/01/2027.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-audio-bit-depth",
+    "x-audio-channels",
+    "x-audio-sample-rate",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-audio-bit-depth",
+    "x-audio-channels",
+    "x-audio-sample-rate"
+   ]
+  },
+  {
+   "check": "audio pcm stream=True audio: header names",
+   "detail": "Please call 03-2241 1234 or email support@tm.com.my before 5:30pm.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-audio-bit-depth",
+    "x-audio-channels",
+    "x-audio-sample-rate",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-audio-bit-depth",
+    "x-audio-channels",
+    "x-audio-sample-rate"
+   ]
+  },
+  {
+   "check": "audio pcm stream=True audio: header names",
+   "detail": "The unit is at 17-1, Jalan 9/23E, Taman Sri Bahagia, 53300 Kuala Lumpur.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-audio-bit-depth",
+    "x-audio-channels",
+    "x-audio-sample-rate",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-audio-bit-depth",
+    "x-audio-channels",
+    "x-audio-sample-rate"
+   ]
+  },
+  {
+   "check": "audio pcm stream=True audio: header names",
+   "detail": "Is your order number A12-5590? I can check it for you.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-audio-bit-depth",
+    "x-audio-channels",
+    "x-audio-sample-rate",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-audio-bit-depth",
+    "x-audio-channels",
+    "x-audio-sample-rate"
+   ]
+  },
+  {
+   "check": "audio pcm stream=True audio: header names",
+   "detail": "**Note:** the 3 steps are: 1) restart, 2) wait 30 seconds, 3) try again.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-audio-bit-depth",
+    "x-audio-channels",
+    "x-audio-sample-rate",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-audio-bit-depth",
+    "x-audio-channels",
+    "x-audio-sample-rate"
+   ]
+  },
+  {
+   "check": "audio pcm stream=False audio: header names",
+   "detail": "Hello! How can I help you today?",
+   "a": [
+    "accept-ranges",
+    "content-disposition",
+    "content-type",
+    "etag",
+    "last-modified",
+    "x-correlation-id"
+   ],
+   "b": [
+    "accept-ranges",
+    "content-disposition",
+    "content-type",
+    "etag",
+    "last-modified"
+   ]
+  },
+  {
+   "check": "audio pcm stream=False audio: header names",
+   "detail": "Your balance is RM1,250.50 and the next payment of RM300 is due on 15/01/2027.",
+   "a": [
+    "accept-ranges",
+    "content-disposition",
+    "content-type",
+    "etag",
+    "last-modified",
+    "x-correlation-id"
+   ],
+   "b": [
+    "accept-ranges",
+    "content-disposition",
+    "content-type",
+    "etag",
+    "last-modified"
+   ]
+  },
+  {
+   "check": "audio pcm stream=False audio: header names",
+   "detail": "Please call 03-2241 1234 or email support@tm.com.my before 5:30pm.",
+   "a": [
+    "accept-ranges",
+    "content-disposition",
+    "content-type",
+    "etag",
+    "last-modified",
+    "x-correlation-id"
+   ],
+   "b": [
+    "accept-ranges",
+    "content-disposition",
+    "content-type",
+    "etag",
+    "last-modified"
+   ]
+  },
+  {
+   "check": "audio pcm stream=False audio: header names",
+   "detail": "The unit is at 17-1, Jalan 9/23E, Taman Sri Bahagia, 53300 Kuala Lumpur.",
+   "a": [
+    "accept-ranges",
+    "content-disposition",
+    "content-type",
+    "etag",
+    "last-modified",
+    "x-correlation-id"
+   ],
+   "b": [
+    "accept-ranges",
+    "content-disposition",
+    "content-type",
+    "etag",
+    "last-modified"
+   ]
+  },
+  {
+   "check": "audio pcm stream=False audio: header names",
+   "detail": "Is your order number A12-5590? I can check it for you.",
+   "a": [
+    "accept-ranges",
+    "content-disposition",
+    "content-type",
+    "etag",
+    "last-modified",
+    "x-correlation-id"
+   ],
+   "b": [
+    "accept-ranges",
+    "content-disposition",
+    "content-type",
+    "etag",
+    "last-modified"
+   ]
+  },
+  {
+   "check": "audio pcm stream=False audio: header names",
+   "detail": "**Note:** the 3 steps are: 1) restart, 2) wait 30 seconds, 3) try again.",
+   "a": [
+    "accept-ranges",
+    "content-disposition",
+    "content-type",
+    "etag",
+    "last-modified",
+    "x-correlation-id"
+   ],
+   "b": [
+    "accept-ranges",
+    "content-disposition",
+    "content-type",
+    "etag",
+    "last-modified"
+   ]
+  },
+  {
+   "check": "audio pcm stream=True sse: header names",
+   "detail": "Hello! How can I help you today?",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering"
+   ]
+  },
+  {
+   "check": "audio pcm stream=True sse: header names",
+   "detail": "Your balance is RM1,250.50 and the next payment of RM300 is due on 15/01/2027.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering"
+   ]
+  },
+  {
+   "check": "audio pcm stream=True sse: header names",
+   "detail": "Please call 03-2241 1234 or email support@tm.com.my before 5:30pm.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering"
+   ]
+  },
+  {
+   "check": "audio pcm stream=True sse: header names",
+   "detail": "The unit is at 17-1, Jalan 9/23E, Taman Sri Bahagia, 53300 Kuala Lumpur.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering"
+   ]
+  },
+  {
+   "check": "audio pcm stream=True sse: header names",
+   "detail": "Is your order number A12-5590? I can check it for you.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering"
+   ]
+  },
+  {
+   "check": "audio pcm stream=True sse: header names",
+   "detail": "**Note:** the 3 steps are: 1) restart, 2) wait 30 seconds, 3) try again.",
+   "a": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering",
+    "x-correlation-id"
+   ],
+   "b": [
+    "cache-control",
+    "content-type",
+    "transfer-encoding",
+    "x-accel-buffering"
+   ]
+  },
+  {
+   "check": "errors: status + body",
+   "detail": "{\"voice\": \"husein\"}",
+   "a": [
+    200,
+    "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0001\u0000\u0001\u0000\u0001\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000����������������\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0001\u0000\u0000\u0000\u0000\u0000��������\u0000\u0000\u0000\u0000����\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0001\u0000\u0001\u0000\u0001\u0000\u0000\u0000\u0000\u0000\u0000\u0000����\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
+   ],
+   "b": [
+    200,
+    "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0001\u0000\u0001\u0000\u0001\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0001\u0000\u0001\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000����\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000������\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000������������\u0001\u0000\u0002\u0000\u0002\u0000\u0002\u0000\u0001\u0000\u0000\u0000\u0000\u0000������������\u0000\u0000\u0000\u0000\u0001\u0000\u0002\u0000\u0002\u0000\u0002\u0000\u0000\u0000������������\u0000\u0000\u0000\u0000"
+   ]
+  }
+ ],
+ "summary": {
+  "speaker list": "1/1 identical",
+  "normalize mode=rule": "12/12 identical",
+  "normalize mode=spoken": "12/12 identical",
+  "tokens: normalized text": "24/24 identical",
+  "tokens: LM prompt": "24/24 identical",
+  "tokens: response keys": "24/24 identical",
+  "tokens: finish_reason": "24/24 identical",
+  "interleave: turn prompts (speech tokens masked)": "0/2 identical",
+  "interleave: stored state + delete": "2/2 identical",
+  "audio wav stream=True audio: status": "6/6 identical",
+  "audio wav stream=True audio: content-type": "6/6 identical",
+  "audio wav stream=True audio: header names": "0/6 identical",
+  "audio wav stream=True audio: WAV header": "6/6 identical",
+  "audio wav stream=False audio: status": "6/6 identical",
+  "audio wav stream=False audio: content-type": "6/6 identical",
+  "audio wav stream=False audio: header names": "0/6 identical",
+  "audio wav stream=False audio: WAV header": "6/6 identical",
+  "audio pcm stream=True audio: status": "6/6 identical",
+  "audio pcm stream=True audio: content-type": "6/6 identical",
+  "audio pcm stream=True audio: header names": "0/6 identical",
+  "audio pcm stream=False audio: status": "6/6 identical",
+  "audio pcm stream=False audio: content-type": "6/6 identical",
+  "audio pcm stream=False audio: header names": "0/6 identical",
+  "audio pcm stream=True sse: status": "6/6 identical",
+  "audio pcm stream=True sse: content-type": "6/6 identical",
+  "audio pcm stream=True sse: header names": "0/6 identical",
+  "audio pcm stream=True sse: SSE event types": "6/6 identical",
+  "errors: status + body": "5/6 identical",
+  "errors: unknown interleave id": "1/1 identical",
+  "vc wav stream=False: status": "2/2 identical",
+  "vc wav stream=False: content-type": "2/2 identical",
+  "vc pcm stream=True: status": "2/2 identical",
+  "vc pcm stream=True: content-type": "2/2 identical"
+ }
+}

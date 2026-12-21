@@ -1,0 +1,35 @@
+speaker list                                                 1/1 identical
+normalize mode=rule                                          12/12 identical
+normalize mode=spoken                                        12/12 identical
+tokens: normalized text                                      24/24 identical
+tokens: LM prompt                                            24/24 identical
+tokens: response keys                                        24/24 identical
+tokens: finish_reason                                        24/24 identical
+interleave: turn prompts (speech tokens masked)              2/2 identical
+interleave: stored state + delete                            2/2 identical
+audio wav stream=True audio: status                          6/6 identical
+audio wav stream=True audio: content-type                    6/6 identical
+audio wav stream=True audio: header names                    6/6 identical
+audio wav stream=True audio: WAV header                      6/6 identical
+audio wav stream=False audio: status                         6/6 identical
+audio wav stream=False audio: content-type                   6/6 identical
+audio wav stream=False audio: header names                   6/6 identical
+audio wav stream=False audio: WAV header                     6/6 identical
+audio pcm stream=True audio: status                          6/6 identical
+audio pcm stream=True audio: content-type                    6/6 identical
+audio pcm stream=True audio: header names                    6/6 identical
+audio pcm stream=False audio: status                         6/6 identical
+audio pcm stream=False audio: content-type                   6/6 identical
+audio pcm stream=False audio: header names                   6/6 identical
+audio pcm stream=True sse: status                            6/6 identical
+audio pcm stream=True sse: content-type                      6/6 identical
+audio pcm stream=True sse: header names                      6/6 identical
+audio pcm stream=True sse: SSE event types                   6/6 identical
+errors: status + body                                        5/5 identical
+errors: unknown interleave id                                1/1 identical
+vc wav stream=False: status                                  2/2 identical
+vc wav stream=False: content-type                            2/2 identical
+vc pcm stream=True: status                                   2/2 identical
+vc pcm stream=True: content-type                             2/2 identical
+{"normalize llm agreement": {"A vs A": "11/12", "A vs B": "12/12"}, "tokens per request (mean)": {"a": 341.9, "b": 339.0}, "audio seconds (mean)": {"wav stream=True audio": {"a": 6.86, "b": 6.96}, "wav stream=False audio": {"a": 6.96, "b": 6.81}, "pcm stream=True audio": {"a": 6.84, "b": 6.99}, "pcm stream=False audio": {"a": 7.01, "b": 7.0}}, "vc audio seconds (mean)": {"a": 2.53, "b": 2.44}}
+DIFFS 0

@@ -1,0 +1,26 @@
+16 texts · voice TM_English_Normal · temp 0.6 · server normalizer default
+
+--- concurrency 64 …
+    400/400 ok · ttfb p50 0.202s · rtf p50 0.179 · 332.13 audio-s/s
+
+TTFB (first audio byte), s
+ conc     mean      p10      p50      p90      p95      p99      max
+--------------------------------------------------------------------
+   64    0.210    0.186    0.202    0.254    0.264    0.271    0.277
+
+End-to-end, s
+ conc     mean      p10      p50      p90      p95      p99      max
+--------------------------------------------------------------------
+   64    0.933    0.510    0.895    1.372    1.580    1.772    1.845
+
+RTF (e2e / audio seconds)
+ conc     mean      p10      p50      p90      p95      p99      max
+--------------------------------------------------------------------
+   64    0.178    0.162    0.179    0.192    0.200    0.216    0.225
+
+Throughput and safety
+ conc  reqs  err   wall s   audio s  audio-s/s   req/s  min lead s  stalls
+--------------------------------------------------------------------------
+   64   400    0     6.38    2118.4     332.13   62.71        1.90       0
+
+wrote /work/lat-labwan-corequiet-c64-r1.json

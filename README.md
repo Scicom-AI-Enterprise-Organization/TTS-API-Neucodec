@@ -48,7 +48,7 @@ Copy [.env_example](.env_example) to `.env` and adjust as needed. See [app/env.p
 | `VERSION` | ` ` | What this deployment serves, returned by `GET /`: set it to the commit sha the image was built from. The Dockerfile bakes it in with `--build-arg VERSION=$(git rev-parse --short HEAD)`; the deployment's value wins |
 | `TTS_API` | `http://tts-engine:9093` | vLLM backend URL |
 | `TTS_API_KEY` | ` ` | Bearer token sent to the vLLM backend when set |
-| `LM_BACKEND` | `http` | Where speech tokens come from: `http` = the vLLM server at `TTS_API`; `inprocess` = load the LM inside this process (evaluation). See [LM backend](#4-lm-backend-external-vllm-or-in-process) |
+| `LM_BACKEND` | `http` | Where speech tokens come from: `http` = the vLLM server at `TTS_API`; `inprocess` = load the LM inside this process (evaluation); `native` = this repo's own FlashInfer engine, served on one GPU by `python -m app.serve_fused` (production on B300, see [the report](report/fused-tts-one-gpu/README.md)). See [LM backend](#4-lm-backend-external-vllm-or-in-process) |
 | `MODEL_NAME` | `TTS-model` | Model identifier |
 | `DEVICE` | ` ` (auto) | Codec decode device: empty = cuda→npu→cpu autodetect, or force `npu`/`cpu` |
 | `DEFAULT_SPEAKER` | see [app/env.py](app/env.py) | Default voice |
@@ -186,9 +186,17 @@ LM_BACKEND=inprocess LM_MODEL=/path/ckpt venv-inproc/bin/uvicorn app.main:app --
 - Startup on one H20: 270 s the first time. 74 s of that is reading the weights from NFS and 32 s is
   vLLM's compile, which is cached for the next start.
 
+#### Native, fused on one GPU (`LM_BACKEND=native`, production on B300)
+
+`python -m app.serve_fused` runs the LM on this repo's own engine ([app/lm_native/](app/lm_native/): FlashInfer
+decode under CUDA graphs, paged KV, continuous batching) in one core process with NeuCodec, and the public API in 4
+front-end workers that use no CUDA. On one B300 card it matches vLLM + this app on two cards, with lower time to first
+audio, and its output matches production on every route. How it works, every step of its tuning with measurements,
+quality (CER, MOS, parity) and how to serve it: [report/fused-tts-one-gpu/](report/fused-tts-one-gpu/README.md).
+
 | Variable | Default | Description |
 |---|---|---|
-| `LM_BACKEND` | `http` | `http` or `inprocess` |
+| `LM_BACKEND` | `http` | `http`, `inprocess` or `native` |
 | `LM_MODEL` | none | Checkpoint dir or HF repo id. Required for `inprocess` |
 | `LM_TENSOR_PARALLEL_SIZE` | `1` | LM tensor parallel size |
 | `LM_GPU_MEMORY_UTILIZATION` | `0.3` | LM share of the GPU; the codec uses the rest |

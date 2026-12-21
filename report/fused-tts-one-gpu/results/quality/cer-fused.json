@@ -1,0 +1,399 @@
+{
+ "fused": {
+  "n": 64,
+  "cer_mean": 0.0183,
+  "cer_median": 0.0,
+  "over_0.2": 0,
+  "by_group": {
+   "cs": 0.0192,
+   "en": 0.0165,
+   "ms": 0.0204
+  },
+  "rows": [
+   {
+    "id": "cs_1",
+    "k": 0,
+    "cer": 0.02531645569620253,
+    "hyp": " OK encik, your booking is confirmed. Nanti saya hantar details melalui email ya."
+   },
+   {
+    "id": "cs_1",
+    "k": 1,
+    "cer": 0.02531645569620253,
+    "hyp": " OK encik, your booking is confirmed. Nanti saya hantar details melalui email ya."
+   },
+   {
+    "id": "cs_1",
+    "k": 2,
+    "cer": 0.02531645569620253,
+    "hyp": " OK encik, your booking is confirmed, nanti saya hantar details melalui email ya."
+   },
+   {
+    "id": "cs_1",
+    "k": 3,
+    "cer": 0.02531645569620253,
+    "hyp": " OK encik, your booking is confirmed, nanti saya hantar details melalui email ya."
+   },
+   {
+    "id": "cs_2",
+    "k": 0,
+    "cer": 0.013157894736842105,
+    "hyp": " Sorry to keep you waiting, sekejap ya, saya tengah check dalam sistem sekarang."
+   },
+   {
+    "id": "cs_2",
+    "k": 1,
+    "cer": 0.013157894736842105,
+    "hyp": " Sorry to keep you waiting, sekejap ya, saya tengah check dalam sistem sekarang."
+   },
+   {
+    "id": "cs_2",
+    "k": 2,
+    "cer": 0.013157894736842105,
+    "hyp": " Sorry to keep you waiting. Sekejap ya, saya tengah check dalam sistem sekarang."
+   },
+   {
+    "id": "cs_2",
+    "k": 3,
+    "cer": 0.013157894736842105,
+    "hyp": " Sorry to keep you waiting. Sekejap ya, saya tengah check dalam sistem sekarang."
+   },
+   {
+    "id": "en_long_1",
+    "k": 0,
+    "cer": 0.0,
+    "hyp": " Artificial intelligence is transforming the way we live and work, from the way we search for information to how we drive our cars and manage our homes every single day."
+   },
+   {
+    "id": "en_long_1",
+    "k": 1,
+    "cer": 0.0,
+    "hyp": " Artificial intelligence is transforming the way we live and work, from the way we search for information to how we drive our cars and manage our homes every single day."
+   },
+   {
+    "id": "en_long_1",
+    "k": 2,
+    "cer": 0.0,
+    "hyp": " Artificial intelligence is transforming the way we live and work, from the way we search for information to how we drive our cars and manage our homes every single day."
+   },
+   {
+    "id": "en_long_1",
+    "k": 3,
+    "cer": 0.0,
+    "hyp": " Artificial intelligence is transforming the way we live and work, from the way we search for information to how we drive our cars and manage our homes every single day."
+   },
+   {
+    "id": "en_med_1",
+    "k": 0,
+    "cer": 0.0,
+    "hyp": " Thank you for calling our support line. Please tell me your account number and I will look into the issue right away."
+   },
+   {
+    "id": "en_med_1",
+    "k": 1,
+    "cer": 0.0,
+    "hyp": " Thank you for calling our support line. Please tell me your account number and I will look into the issue right away."
+   },
+   {
+    "id": "en_med_1",
+    "k": 2,
+    "cer": 0.0,
+    "hyp": " Thank you for calling our support line. Please tell me your account number and I will look into the issue right away."
+   },
+   {
+    "id": "en_med_1",
+    "k": 3,
+    "cer": 0.0,
+    "hyp": " Thank you for calling our support line. Please tell me your account number and I will look into the issue right away."
+   },
+   {
+    "id": "en_med_2",
+    "k": 0,
+    "cer": 0.05042016806722689,
+    "hyp": " The weather today is sunny with a gentle breeze, and the temperature should reach around 30 degrees by the afternoon."
+   },
+   {
+    "id": "en_med_2",
+    "k": 1,
+    "cer": 0.05042016806722689,
+    "hyp": " The weather today is sunny with a gentle breeze, and the temperature should reach around 30 degrees by the afternoon."
+   },
+   {
+    "id": "en_med_2",
+    "k": 2,
+    "cer": 0.05042016806722689,
+    "hyp": " The weather today is sunny with a gentle breeze, and the temperature should reach around 30 degrees by the afternoon."
+   },
+   {
+    "id": "en_med_2",
+    "k": 3,
+    "cer": 0.05042016806722689,
+    "hyp": " The weather today is sunny with a gentle breeze, and the temperature should reach around 30 degrees by the afternoon."
+   },
+   {
+    "id": "en_med_3",
+    "k": 0,
+    "cer": 0.0,
+    "hyp": " We appreciate your patience and we want to make sure that every customer receives the best possible service from our team."
+   },
+   {
+    "id": "en_med_3",
+    "k": 1,
+    "cer": 0.0,
+    "hyp": " We appreciate your patience and we want to make sure that every customer receives the best possible service from our team."
+   },
+   {
+    "id": "en_med_3",
+    "k": 2,
+    "cer": 0.0,
+    "hyp": " We appreciate your patience and we want to make sure that every customer receives the best possible service from our team."
+   },
+   {
+    "id": "en_med_3",
+    "k": 3,
+    "cer": 0.0,
+    "hyp": " We appreciate your patience and we want to make sure that every customer receives the best possible service from our team."
+   },
+   {
+    "id": "en_med_4",
+    "k": 0,
+    "cer": 0.08181818181818182,
+    "hyp": " I have updated your delivery address and your package should arrive within 3 to 5 working days from now."
+   },
+   {
+    "id": "en_med_4",
+    "k": 1,
+    "cer": 0.08181818181818182,
+    "hyp": " I have updated your delivery address, and your package should arrive within 3 to 5 working days from now."
+   },
+   {
+    "id": "en_med_4",
+    "k": 2,
+    "cer": 0.08181818181818182,
+    "hyp": " I have updated your delivery address and your package should arrive within 3 to 5 working days from now."
+   },
+   {
+    "id": "en_med_4",
+    "k": 3,
+    "cer": 0.08181818181818182,
+    "hyp": " I have updated your delivery address and your package should arrive within 3 to 5 working days from now."
+   },
+   {
+    "id": "en_short_1",
+    "k": 0,
+    "cer": 0.0,
+    "hyp": " Hello there, how can I help you today?"
+   },
+   {
+    "id": "en_short_1",
+    "k": 1,
+    "cer": 0.0,
+    "hyp": " Hello there, how can I help you today?"
+   },
+   {
+    "id": "en_short_1",
+    "k": 2,
+    "cer": 0.0,
+    "hyp": " Hello there, how can I help you today?"
+   },
+   {
+    "id": "en_short_1",
+    "k": 3,
+    "cer": 0.0,
+    "hyp": " Hello there, how can I help you today?"
+   },
+   {
+    "id": "en_short_2",
+    "k": 0,
+    "cer": 0.0,
+    "hyp": " Your appointment is confirmed for tomorrow morning."
+   },
+   {
+    "id": "en_short_2",
+    "k": 1,
+    "cer": 0.0,
+    "hyp": " Your appointment is confirmed for tomorrow morning."
+   },
+   {
+    "id": "en_short_2",
+    "k": 2,
+    "cer": 0.0,
+    "hyp": " Your appointment is confirmed for tomorrow morning."
+   },
+   {
+    "id": "en_short_2",
+    "k": 3,
+    "cer": 0.0,
+    "hyp": " Your appointment is confirmed for tomorrow morning."
+   },
+   {
+    "id": "en_short_3",
+    "k": 0,
+    "cer": 0.0,
+    "hyp": " Please hold while I transfer your call to the right department."
+   },
+   {
+    "id": "en_short_3",
+    "k": 1,
+    "cer": 0.0,
+    "hyp": " Please hold while I transfer your call to the right department."
+   },
+   {
+    "id": "en_short_3",
+    "k": 2,
+    "cer": 0.0,
+    "hyp": " Please hold while I transfer your call to the right department."
+   },
+   {
+    "id": "en_short_3",
+    "k": 3,
+    "cer": 0.0,
+    "hyp": " Please hold while I transfer your call to the right department."
+   },
+   {
+    "id": "ms_med_1",
+    "k": 0,
+    "cer": 0.0,
+    "hyp": " Untuk membuat tempahan, sila berikan nama penuh anda, nombor telefon, dan tarikh yang anda inginkan untuk kami semak ketersediaan."
+   },
+   {
+    "id": "ms_med_1",
+    "k": 1,
+    "cer": 0.0,
+    "hyp": " Untuk membuat tempahan, sila berikan nama penuh anda, nombor telefon, dan tarikh yang anda inginkan untuk kami semak ketersediaan."
+   },
+   {
+    "id": "ms_med_1",
+    "k": 2,
+    "cer": 0.0,
+    "hyp": " Untuk membuat tempahan, sila berikan nama penuh anda, nombor telefon, dan tarikh yang anda inginkan untuk kami semak ketersediaan."
+   },
+   {
+    "id": "ms_med_1",
+    "k": 3,
+    "cer": 0.0,
+    "hyp": " Untuk membuat tempahan, sila berikan nama penuh anda, nombor telefon, dan tarikh yang anda inginkan untuk kami semak ketersediaan."
+   },
+   {
+    "id": "ms_med_2",
+    "k": 0,
+    "cer": 0.10526315789473684,
+    "hyp": " Pejabat kami dibuka dari pukul 9 pagi hingga 5 petang, dari hari Isnin sehingga hari Jumaat setiap minggu."
+   },
+   {
+    "id": "ms_med_2",
+    "k": 1,
+    "cer": 0.10526315789473684,
+    "hyp": " Pejabat kami dibuka dari pukul 9 pagi hingga 5 petang, dari hari Isnin sehingga hari Jumaat setiap minggu."
+   },
+   {
+    "id": "ms_med_2",
+    "k": 2,
+    "cer": 0.10526315789473684,
+    "hyp": " Pejabat kami dibuka dari pukul 9 pagi hingga 5 petang, dari hari Isnin sehingga hari Jumaat setiap minggu."
+   },
+   {
+    "id": "ms_med_2",
+    "k": 3,
+    "cer": 0.10526315789473684,
+    "hyp": " Pejabat kami dibuka dari pukul 9 pagi hingga 5 petang, dari hari Isnin sehingga hari Jumaat setiap minggu."
+   },
+   {
+    "id": "ms_med_3",
+    "k": 0,
+    "cer": 0.0,
+    "hyp": " Sekiranya anda mempunyai sebarang pertanyaan lanjut, jangan teragak-agak untuk menghubungi kami semula pada bila-bila masa."
+   },
+   {
+    "id": "ms_med_3",
+    "k": 1,
+    "cer": 0.0,
+    "hyp": " Sekiranya anda mempunyai sebarang pertanyaan lanjut, jangan teragak-agak untuk menghubungi kami semula pada bila-bila masa."
+   },
+   {
+    "id": "ms_med_3",
+    "k": 2,
+    "cer": 0.0,
+    "hyp": " Sekiranya anda mempunyai sebarang pertanyaan lanjut, jangan teragak-agak untuk menghubungi kami semula pada bila-bila masa."
+   },
+   {
+    "id": "ms_med_3",
+    "k": 3,
+    "cer": 0.0,
+    "hyp": " Sekiranya anda mempunyai sebarang pertanyaan lanjut, jangan teragak-agak untuk menghubungi kami semula pada bila-bila masa."
+   },
+   {
+    "id": "ms_short_1",
+    "k": 0,
+    "cer": 0.0,
+    "hyp": " Selamat pagi, apa yang boleh saya bantu Encik hari ini?"
+   },
+   {
+    "id": "ms_short_1",
+    "k": 1,
+    "cer": 0.0,
+    "hyp": " Selamat pagi, apa yang boleh saya bantu Encik hari ini?"
+   },
+   {
+    "id": "ms_short_1",
+    "k": 2,
+    "cer": 0.0,
+    "hyp": " Selamat pagi, apa yang boleh saya bantu Encik hari ini?"
+   },
+   {
+    "id": "ms_short_1",
+    "k": 3,
+    "cer": 0.0,
+    "hyp": " Selamat pagi, apa yang boleh saya bantu Encik hari ini?"
+   },
+   {
+    "id": "ms_short_2",
+    "k": 0,
+    "cer": 0.0,
+    "hyp": " Terima kasih kerana menghubungi kami, sila tunggu sebentar."
+   },
+   {
+    "id": "ms_short_2",
+    "k": 1,
+    "cer": 0.0,
+    "hyp": " Terima kasih kerana menghubungi kami, sila tunggu sebentar."
+   },
+   {
+    "id": "ms_short_2",
+    "k": 2,
+    "cer": 0.0,
+    "hyp": " Terima kasih kerana menghubungi kami, sila tunggu sebentar."
+   },
+   {
+    "id": "ms_short_2",
+    "k": 3,
+    "cer": 0.0,
+    "hyp": " Terima kasih kerana menghubungi kami, sila tunggu sebentar."
+   },
+   {
+    "id": "ms_short_3",
+    "k": 0,
+    "cer": 0.017241379310344827,
+    "hyp": " Baiklah, saya sudah kemas kini maklumat anda di dalam sistem."
+   },
+   {
+    "id": "ms_short_3",
+    "k": 1,
+    "cer": 0.017241379310344827,
+    "hyp": " Baiklah, saya sudah kemas kini maklumat anda di dalam sistem."
+   },
+   {
+    "id": "ms_short_3",
+    "k": 2,
+    "cer": 0.017241379310344827,
+    "hyp": " Baiklah, saya sudah kemas kini maklumat anda di dalam sistem."
+   },
+   {
+    "id": "ms_short_3",
+    "k": 3,
+    "cer": 0.017241379310344827,
+    "hyp": " Baiklah, saya sudah kemas kini maklumat anda di dalam sistem."
+   }
+  ]
+ }
+}

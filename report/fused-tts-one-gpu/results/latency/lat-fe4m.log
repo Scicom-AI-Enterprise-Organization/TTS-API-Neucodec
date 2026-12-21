@@ -1,0 +1,26 @@
+16 texts · voice TM_English_Normal · temp 0.6 · server normalizer default
+
+--- concurrency 64 …
+    800/800 ok · ttfb p50 0.358s · rtf p50 0.265 · 225.45 audio-s/s
+
+TTFB (first audio byte), s
+ conc     mean      p10      p50      p90      p95      p99      max
+--------------------------------------------------------------------
+   64    0.408    0.207    0.358    0.741    0.772    1.047    1.247
+
+End-to-end, s
+ conc     mean      p10      p50      p90      p95      p99      max
+--------------------------------------------------------------------
+   64    1.463    0.839    1.392    2.252    2.498    2.753    2.997
+
+RTF (e2e / audio seconds)
+ conc     mean      p10      p50      p90      p95      p99      max
+--------------------------------------------------------------------
+   64    0.297    0.186    0.265    0.447    0.524    0.685    0.880
+
+Throughput and safety
+ conc  reqs  err   wall s   audio s  audio-s/s   req/s  min lead s  stalls
+--------------------------------------------------------------------------
+   64   800    0    18.83    4245.5     225.45   42.48        0.31       0
+
+wrote /work/lat-fe4m.json
