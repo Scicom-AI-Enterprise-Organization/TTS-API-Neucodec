@@ -27,14 +27,18 @@ from app.llm_normalizer import (llm_normalize, needs_normalization, has_unspoken
                                 NormalizerMode, fallback_language)
 from app.spoken_normalizer import normalize as spoken_normalize
 from app import tracing
+from app import metrics
 from app.fade import fade_in_pcm16
 from app import lm_inprocess  # LM_BACKEND=inprocess only; imports vllm lazily
+from app import lm_native  # LM_BACKEND=native only; imports torch/flashinfer lazily
+lm_local = lm_native if LM_BACKEND == 'native' else lm_inprocess  # the in-process LM, when there is one
 from app import speech_tokens  # response_format=tokens
 from app.interleave import (
     make_store, RequestInterleave, build_prompt, fit_interleave, select_voice,
     seconds_to_tokens, total_tokens,
 )
 import torch.cuda as cuda
+import contextlib
 import uuid
 import bisect
 import threading
@@ -133,14 +137,15 @@ def _suppress_asgi_message_spans():
 
 
 app = FastAPI()
+app.add_middleware(metrics.MetricsMiddleware)
 
 
 @app.on_event('startup')
 async def _load_inprocess_lm():
     # LM_BACKEND=inprocess: load the engine before the first request, so the API only
     # answers (and bench/serve_inprocess.py only reports it up) once it can generate.
-    if LM_BACKEND == 'inprocess':
-        await lm_inprocess.get_engine()
+    if LM_BACKEND in ('inprocess', 'native'):
+        await lm_local.get_engine()
 
 
 if wan is not None:
@@ -182,7 +187,9 @@ else:
 
 torch.set_grad_enabled(False)
 
-if DEVICE:
+if CODEC_URL:
+    device = "cpu"          # a front end: the core does every GPU thing
+elif DEVICE:
     device = DEVICE
 elif torch.cuda.is_available():
     device = "cuda"
@@ -239,7 +246,7 @@ if DUMMY_TOKENS_FILE:
 
 logging.info('loading audio encoder')
 
-codec = NeuCodec.from_pretrained("neuphonic/neucodec").eval().to(device)
+codec = None if CODEC_URL else NeuCodec.from_pretrained("neuphonic/neucodec").eval().to(device)
 codebook_size = 50
 sr = 24000
 TOKEN_RE = re.compile(r'<\|s_(\d+)\|>')
@@ -248,7 +255,7 @@ logging.info('done load audio encoder')
 
 # CODEC_DECODER: another backbone for NeuCodec's decoder (app/tiny_decoder.py), loaded before any CUDA graph is
 # captured so every graph holds the new weights. Codebook, fc_post_a and the inverse STFT stay NeuCodec's.
-if CODEC_DECODER:
+if CODEC_DECODER and codec is not None:
     from app.tiny_decoder import load_decoder
     load_decoder(codec, CODEC_DECODER, repo=CODEC_DECODER_REPO)
     logging.info(f'codec decoder: {CODEC_DECODER} {codec.tiny_decoder}')
@@ -256,7 +263,7 @@ if CODEC_DECODER:
 # VC_ENCODER: a distilled encoder for the /v1/audio/vc reference clip (app/tiny_encoder.py). It writes NeuCodec's
 # own codes; the decoder and everything on the TTS path are untouched.
 tiny_encoder = None
-if VC_ENCODER:
+if VC_ENCODER and codec is not None:
     from app.tiny_encoder import load_tiny_encoder
     tiny_encoder, _tiny_info = load_tiny_encoder(
         VC_ENCODER, codec, device, bf16=VC_ENCODER_BF16, free_teacher=VC_ENCODER_FREE_TEACHER,
@@ -268,7 +275,11 @@ if VC_ENCODER:
 # non-CUDA box (e.g. Ascend NPU with dev=torch.npu, or plain CPU) does not crash at import.
 if dev is not None:
     h2d_stream = dev.Stream()
-    compute_stream = dev.Stream()
+    # CODEC_STREAM_PRIORITY: CUDA priority of the codec's stream (lower = higher; CUDA allows 0 down to about -5).
+    # With the LM in this process (LM_BACKEND=native) the two share the GPU, and a decode is ~600 small kernels in a
+    # chain: at default priority each one queued behind the LM's kernels, ~7 ms a decode instead of ~2. The codec
+    # gates every stream's next audio while the LM has slack, so it goes first.
+    compute_stream = dev.Stream(priority=CODEC_STREAM_PRIORITY) if device_type == 'cuda' else dev.Stream()
 else:
     h2d_stream = compute_stream = None
 
@@ -276,6 +287,8 @@ def fn(padded_token):
     return codec.decode_code(padded_token.unsqueeze(1))
 
 buckets = {}
+# One memory pool for every codec graph (see CUDAGraphsWrapper.wrap): the compute thread replays them one at a time.
+codec_graph_pool = torch.cuda.graph_pool_handle() if (device_type == 'cuda' and CUDA_GRAPH_SHARED_POOL) else None
 # Optional instrumentation: which (B,T) decode shapes actually occur, and how many reach a
 # captured graph. Off by default -- it is a dict update on the GIL-bound compute path.
 DECODE_SHAPE_STATS = os.environ.get('DECODE_SHAPE_STATS', 'false').lower() == 'true'
@@ -313,6 +326,15 @@ if len(BUCKET_TOKENS) and device_type == "cuda" and not CUDA_GRAPH_LAZY:
             buckets[(B, T)] = fn_with_graph
 
     logging.info(f'keys: {buckets.keys()}')
+
+if CUDA_GRAPH_PREWARM and device_type == "cuda" and CUDA_GRAPH_LAZY and not TORCH_COMPILE:
+    _t = time.time()
+    for T in CUDA_GRAPH_PREWARM:
+        for B in BUCKET_BATCHES:
+            probe = torch.zeros((B, T), dtype=torch.long, device=device)
+            buckets[(B, T)] = CUDAGraphsWrapper.wrap(fn, [probe], stream=compute_stream, pool=codec_graph_pool)
+    logging.warning(f'prewarmed {len(buckets)} codec CUDA graphs (lengths {CUDA_GRAPH_PREWARM} x batch 1..'
+                    f'{max(BUCKET_BATCHES)}) in {time.time() - _t:.1f} s')
 
 compute_queue = thread_queue.Queue()
 batch_queue = thread_queue.Queue()
@@ -404,9 +426,169 @@ def _trace_compute_stage(metas, t_start, t_end, padded_shape, cuda_graph):
             },
         )
 
+CODEC_PROFILE = os.environ.get('CODEC_PROFILE', '') == '1'
+_codec_prof = {'n': 0, 'rows': 0, 'tokens': 0, 'busy': 0.0, 't0': time.perf_counter(), 'wait': 0.0}
+
+
+def _codec_profile(rows, tokens, busy, wait):
+    """CODEC_PROFILE=1: every 2 s, decodes/s, rows and tokens per decode, compute-thread busy share, queue wait."""
+    p = _codec_prof
+    p['n'] += 1; p['rows'] += rows; p['tokens'] += tokens; p['busy'] += busy; p['wait'] += wait
+    now = time.perf_counter()
+    if now - p['t0'] >= 2.0:
+        dt, n = now - p['t0'], p['n']
+        print(f"codec: {n / dt:.0f} decodes/s, {p['rows'] / n:.2f} rows and {p['tokens'] / n:.0f} tokens per decode,"
+              f" {p['tokens'] / dt / codebook_size:.0f} audio-s decoded/s, compute thread busy {100 * p['busy'] / dt:.0f}%,"
+              f" {1e3 * p['busy'] / n:.2f} ms per decode, queue wait {1e3 * p['wait'] / n:.2f} ms", flush=True)
+        _codec_prof.update(n=0, rows=0, tokens=0, busy=0.0, wait=0.0, t0=now)
+
+
+def _merge_by_length(items, cap):
+    """Merge queued decode batches of the SAME token length into batches of up to `cap` rows. Exact lengths, so
+    nothing is padded (see _batch_one for why padding is wrong). The batch collector only groups what arrives within
+    MICROSLEEP of each other, so under load the compute thread used to find dozens of one-row batches waiting, most
+    of them one of the few window lengths, and ran them one by one: 1.00 rows per decode, the thread 98% busy, ~0.4 s
+    of queueing. Merged, the same work is a handful of multi-row decodes."""
+    groups = {}
+    out = []
+    for it in items:
+        T = it[1].shape[1]
+        if T == 0:
+            out.append(it)
+            continue
+        groups.setdefault(T, []).append(it)
+    for T, its in groups.items():
+        while its:
+            take, rows = [], 0
+            while its and (not take or rows + its[0][1].shape[0] <= cap):
+                rows += its[0][1].shape[0]
+                take.append(its.pop(0))
+            if len(take) == 1:
+                out.append(take[0])
+                continue
+            merged = torch.cat([t[1] for t in take])
+            merged._t_enq = min(getattr(t[1], '_t_enq', time.perf_counter()) for t in take)
+            out.append((take[0][0], merged, [n for t in take for n in t[2]],
+                        [f for t in take for f in t[3]], [m for t in take for m in t[4]]))
+    return out
+
+
+from app.codec_masked import decode_masked
+masked_graphs = {}
+
+
+def _pow2_at_least(n, cap):
+    b = 1
+    while b < n:
+        b *= 2
+    return min(b, cap)
+
+
+def _group_masked(rows):
+    """rows: (codes_row, n, future, meta). Longest first; a row joins the open group while the group has room and the
+    row is at least half the group's padded length, so short rows are not padded to long ones."""
+    rows = sorted(rows, key=lambda r: -r[1])
+    groups, cur, tp = [], [], 0
+    for r in rows:
+        if cur and (len(cur) >= CODEC_MASKED_MAX_ROWS or r[1] * 2 < tp):
+            groups.append((cur, tp))
+            cur = []
+        if not cur:
+            tp = -(-r[1] // CODEC_PAD_TO) * CODEC_PAD_TO
+        cur.append(r)
+    if cur:
+        groups.append((cur, tp))
+    return groups
+
+
+def _masked_graph(Bp, Tp):
+    g = masked_graphs.get((Bp, Tp))
+    if g is None:
+        probe_c = torch.zeros((Bp, Tp), dtype=torch.long, device=device)
+        probe_l = torch.full((Bp,), Tp, dtype=torch.long, device=device)
+        g = masked_graphs[(Bp, Tp)] = CUDAGraphsWrapper.wrap(
+            lambda c, l: decode_masked(codec, c, l), [probe_c, probe_l], stream=compute_stream, pool=codec_graph_pool)
+    return g
+
+
+_pinned_out = {}
+
+
+def _readback(t: torch.Tensor) -> torch.Tensor:
+    """t (on the compute stream) to host through a pinned buffer and an event, not `t.cpu()`. `.cpu()` into pageable
+    memory is a synchronous copy that serialises with the other threads' CUDA calls: with the LM engine in this
+    process, its async copies and event records each waited ~0.8 ms per step behind it. Returns a view of a reused
+    buffer: copy what you keep before the next call."""
+    buf = _pinned_out.get(t.shape)
+    if buf is None:
+        buf = _pinned_out[t.shape] = torch.empty(t.shape, dtype=t.dtype, pin_memory=True)
+    buf.copy_(t, non_blocking=True)
+    ev = torch.cuda.Event()
+    ev.record(compute_stream)
+    ev.synchronize()
+    return buf
+
+
+def _compute_masked(loop, items):
+    """CODEC_MASKED_BATCH: every queued decode, whatever its length, in a few padded batches."""
+    t0 = time.perf_counter()
+    t_enq = min(getattr(it[1], '_t_enq', t0) for it in items)
+    rows = []
+    for uuid_str, tok, lens_, futures, metas in items:
+        for i, fut in enumerate(futures):
+            rows.append((tok[i], int(lens_[i]), fut))
+    for grp, tp in _group_masked(rows):
+        try:
+            bp = _pow2_at_least(len(grp), CODEC_MASKED_MAX_ROWS)
+            with torch.no_grad(), dev.stream(compute_stream):
+                compute_stream.wait_stream(h2d_stream)
+                codes = torch.zeros((bp, tp), dtype=torch.long, device=device)
+                for i, r in enumerate(grp):
+                    codes[i, :r[1]] = r[0][:r[1]]
+                lens_h = _pinned_out.get(('lens', bp))
+                if lens_h is None:
+                    lens_h = _pinned_out[('lens', bp)] = torch.empty(bp, dtype=torch.long, pin_memory=True)
+                lens_h.numpy()[:] = [r[1] for r in grp] + [1] * (bp - len(grp))
+                lens = lens_h.to(device, non_blocking=True)
+                ys = _readback(_masked_graph(bp, tp)(codes, lens))
+            metrics.codec_batch(len(grp), sum(r[1] for r in grp), time.perf_counter() - t0, t0 - t_enq)
+            if CODEC_PROFILE:
+                _codec_profile(len(grp), sum(r[1] for r in grp), time.perf_counter() - t0, t0 - t_enq)
+            t0 = time.perf_counter()
+            for i, r in enumerate(grp):
+                thread_safe_set_result(loop, r[2], ys[i:i + 1, :, :r[1] * 480].clone())
+        except Exception as e:
+            logging.exception(f'masked codec batch failed: {e}')
+            thread_safe_set_exception(loop, [r[2] for r in grp], e)
+
+
 def compute_thread_fn(loop):
     while True:
-        item = compute_queue.get()
+        items = [compute_queue.get()]
+        while True:                      # everything else already waiting, merged by length (CODEC_MERGE)
+            try:
+                items.append(compute_queue.get_nowait())
+            except thread_queue.Empty:
+                break
+        if CODEC_MASKED_BATCH and dev is not None:
+            _compute_masked(loop, [it for it in items if it[1].shape[1] > 0])
+            for it in items:
+                if it[1].shape[1] == 0:
+                    _compute_item(loop, it)
+            continue
+        if CODEC_MERGE and len(items) > 1:
+            try:
+                with dev.stream(compute_stream) if dev is not None else contextlib.nullcontext():
+                    if dev is not None:
+                        compute_stream.wait_stream(h2d_stream)
+                    items = _merge_by_length(items, MAX_BATCH_SIZE)
+            except Exception as e:      # merging is an optimisation: never fail a decode over it
+                logging.exception(f'codec merge failed, decoding unmerged: {e}')
+        for item in items:
+            _compute_item(loop, item)
+
+
+def _compute_item(loop, item):
         try:
             _compute_one(loop, item)
         except Exception as e:
@@ -421,6 +603,7 @@ def _compute_one(loop, item):
         uuid_str, padded_token, padded_token_len, futures, metas = item
         logging.debug(f'{uuid_str}, enter compute_thread_fn')
         t_compute = tracing.now_ns()
+        _pt0 = time.perf_counter()
         shapes = padded_token.shape
 
         if shapes[1] == 0:
@@ -440,7 +623,7 @@ def _compute_one(loop, item):
             try:
                 probe = torch.zeros(tuple(shapes), dtype=padded_token.dtype, device=device)
                 buckets[tuple(shapes)] = CUDAGraphsWrapper.wrap(
-                    fn, [probe], stream=compute_stream)
+                    fn, [probe], stream=compute_stream, pool=codec_graph_pool)
                 cuda_graph = True
                 logging.info('captured a CUDA graph for shape %s (%d cached)',
                              tuple(shapes), len(buckets))
@@ -455,6 +638,8 @@ def _compute_one(loop, item):
                 tot = sum(_shape_stats[k] for k in keys)
                 hit = sum(_shape_stats[k] for k in keys if k[2])
                 top = sorted(((_shape_stats[k], k[0], k[1]) for k in keys), reverse=True)[:6]
+                miss = sorted(((_shape_stats[k], k[0], k[1]) for k in keys if not k[2]), reverse=True)[:12]
+                top = f'{top} misses={miss}'
                 pct = 100.0 * hit / max(1, tot)
                 # warning, not info: this is opt-in instrumentation and the app's root
                 # logger is above INFO under uvicorn, so info would go nowhere.
@@ -480,6 +665,10 @@ def _compute_one(loop, item):
                 logging.debug(f'{uuid_str}, done compute shape {shapes} (cpu)')
             if tracing.enabled:
                 _trace_compute_stage(metas, t_compute, tracing.now_ns(), shapes, cuda_graph)
+            _wait = _pt0 - getattr(padded_token, '_t_enq', _pt0)
+            metrics.codec_batch(len(futures), int(shapes[0]) * int(shapes[1]), time.perf_counter() - _pt0, _wait)
+            if CODEC_PROFILE:
+                _codec_profile(len(futures), int(shapes[0]) * int(shapes[1]), time.perf_counter() - _pt0, _wait)
             for i, fut in enumerate(futures):
                 out_len = padded_token_len[i] * 480
                 ys_ = ys[i:i+1, :, :out_len]
@@ -527,16 +716,21 @@ def _batch_one(uuid_str, batch):
                 padded_token_gpu = padded_token
             if tracing.enabled:
                 _trace_batch_stage(metas, tracing.now_ns(), len(group), shapes)
+            padded_token_gpu._t_enq = time.perf_counter()     # queue wait (metrics.codec_batch)
             compute_queue.put((uuid_str, padded_token_gpu, token_len, futures, metas))
 
 async def dynamic_batching():
+    # Event-driven: block until a request arrives, then give the batch MICROSLEEP to fill. The old loop slept
+    # MICROSLEEP and polled forever, waking the event loop ~10k times a second even when idle; with the LM in this
+    # process (LM_BACKEND=native) every wake-up takes the GIL from the LM's scheduling thread.
     need_sleep = True
     while True:
+        batch = []
         if need_sleep:
+            batch.append(await dynamic_batch_queue.get())
             await asyncio.sleep(MICROSLEEP)
         need_sleep = True
-        batch = []
-        while not dynamic_batch_queue.empty():
+        while len(batch) < MAX_BATCH_SIZE and not dynamic_batch_queue.empty():
             try:
                 request = await asyncio.wait_for(dynamic_batch_queue.get(), timeout=1e-9)
                 batch.append(request)
@@ -609,13 +803,17 @@ def vc_batch_thread_fn(loop):
             thread_safe_set_exception(loop, [b[0] for b in batch], e)
 
 async def vc_dynamic_batching():
+    # Event-driven: block until a request arrives, then give the batch MICROSLEEP to fill. The old loop slept
+    # MICROSLEEP and polled forever, waking the event loop ~10k times a second even when idle; with the LM in this
+    # process (LM_BACKEND=native) every wake-up takes the GIL from the LM's scheduling thread.
     need_sleep = True
     while True:
+        batch = []
         if need_sleep:
+            batch.append(await vc_dynamic_batch_queue.get())
             await asyncio.sleep(MICROSLEEP)
         need_sleep = True
-        batch = []
-        while not vc_dynamic_batch_queue.empty():
+        while len(batch) < MAX_BATCH_SIZE and not vc_dynamic_batch_queue.empty():
             try:
                 request = await asyncio.wait_for(vc_dynamic_batch_queue.get(), timeout=1e-9)
                 batch.append(request)
@@ -654,7 +852,24 @@ async def await_batched(future, what):
             detail=f'{what} timed out after {BATCH_TIMEOUT}s',
         )
 
+_codec_session = None
+
+
+async def remote_codec(op: str, payload: bytes, dtype) -> np.ndarray:
+    """A front end's codec call (CODEC_URL): POST raw little-endian bytes to the core's /internal/<op>."""
+    global _codec_session
+    if _codec_session is None or _codec_session.closed:
+        _codec_session = aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=0),
+                                               timeout=aiohttp.ClientTimeout(total=BATCH_TIMEOUT or 300))
+    async with _codec_session.post(f'{CODEC_URL}/internal/{op}', data=payload) as r:
+        if r.status != 200:
+            raise RuntimeError(f'codec core /internal/{op}: HTTP {r.status}: {(await r.text())[:200]}')
+        return np.frombuffer(await r.read(), dtype=dtype).copy()
+
+
 async def encode_audio(y):
+    if CODEC_URL:
+        return (await remote_codec('encode', np.asarray(y, dtype=np.float32).tobytes(), np.int32)).tolist()
     with tracing.span(
         'codec.encode',
         attrs={'codec.samples': len(y), 'codec.dynamic_batching': DYNAMIC_BATCHING},
@@ -676,11 +891,15 @@ async def decode_speech_token(speech_token, parent=None):
     iterates in its own task -- and because everything downstream of the queue runs
     in the batching threads, where the ambient context is meaningless.
     """
-    numbers = re.findall(r's_(\d+)', speech_token)
-    d = list(map(int, numbers))
+    if isinstance(speech_token, str):
+        d = list(map(int, re.findall(r's_(\d+)', speech_token)))
+    else:       # the codes themselves (the stitcher has them; no "<|s_N|>" string round trip)
+        d = list(speech_token)
     if not d:
-        logging.warning(f'decode_speech_token received empty tokens from: {speech_token[:100]}')
+        logging.warning(f'decode_speech_token received empty tokens from: {str(speech_token)[:100]}')
         return (sr, np.array([], dtype=np.float64))
+    if CODEC_URL:
+        return (sr, await remote_codec('decode', np.asarray(d, dtype=np.int32).tobytes(), np.float32))
     with tracing.span(
         'codec.decode', parent=parent,
         attrs={'codec.tokens': len(d), 'codec.dynamic_batching': DYNAMIC_BATCHING},
@@ -816,7 +1035,7 @@ async def stream_speech(
         # rather than with a `with` so a cancelled producer -- the normal outcome of a
         # client disconnect -- is an event, not an ERROR span.
         lm_span = tracing.start_span('lm.generate', parent=stream_ctx, attrs={
-            'lm.url': TTS_API if LM_BACKEND == 'http' else f'inprocess:{LM_MODEL}',
+            'lm.url': TTS_API if LM_BACKEND == 'http' else f'{LM_BACKEND}:{LM_MODEL}',
             'lm.model': model,
             'lm.max_tokens': max_tokens,
             'lm.temperature': temperature,
@@ -913,10 +1132,10 @@ async def stream_speech(
                 finish_reason = None
                 json_data['prompt'] = attempt_prompt
                 t_post = tracing.now_ns()
-                if LM_BACKEND == 'inprocess':
-                    # Same body, same deltas, no HTTP hop (app/lm_inprocess.py).
+                if LM_BACKEND in ('inprocess', 'native'):
+                    # Same body, same deltas, no HTTP hop (app/lm_inprocess.py, app/lm_native/).
                     t_headers = t_post
-                    async for text, fr in lm_inprocess.stream(attempt_prompt, json_data):
+                    async for text, fr in lm_local.stream(attempt_prompt, json_data):
                         if await client_gone():
                             tracing.add_event(lm_span, 'client_disconnected')
                             break
@@ -972,7 +1191,8 @@ async def stream_speech(
                                     delta = data_json["choices"][0]
                                     finish_reason = delta.get("finish_reason") or finish_reason
                                     if "text" in delta:
-                                        await take(delta["text"])
+                                        # a core (LM_BACKEND=native) adds the codes; vLLM does not
+                                        await take(speech_tokens.delta(delta["text"], delta.get("speech_codes")))
                                 except json.JSONDecodeError:
                                     continue
 
@@ -1179,6 +1399,21 @@ async def stream_speech(
                 e = len(all_ids)
             ds = max(0, s - past_ctx)
             de = len(all_ids) if is_last else min(len(all_ids), e + ctx)
+            if CODEC_DECODE_BUCKETS:
+                # Decode a bucket length: take more of the REAL past tokens on the left (never padding, see
+                # _batch_one) so the decode lands on a prewarmed CUDA graph and merges with others of that length.
+                # Only where the stream has the tokens; otherwise the exact length, as before.
+                n_dec = de - ds
+                up = next((x for x in CODEC_DECODE_BUCKETS if x >= n_dec), None)
+                if up is not None and de - up >= 0:
+                    ds = de - up
+                else:
+                    # not enough tokens on the left (a short utterance): the next bucket DOWN instead, giving up
+                    # some past context but keeping at least half of it (and the crossfade context)
+                    need = de - s + min(s, max(ctx, past_ctx // 2))
+                    down = next((x for x in reversed(CODEC_DECODE_BUCKETS) if need <= x <= n_dec), None)
+                    if down is not None:
+                        ds = de - down
             # one span per emitted chunk: the unit a client actually waits for, and the
             # parent of the decode so the batching stages hang off the right chunk.
             with tracing.span('tts.chunk', parent=stream_ctx, attrs={
@@ -1188,7 +1423,7 @@ async def stream_speech(
                 'chunk.is_last': is_last,
             }) as chunk_span:
                 _, a = await decode_counted(
-                    "".join(f"<|s_{i}|>" for i in all_ids[ds:de]),
+                    all_ids[ds:de],
                     parent=tracing.context_with(chunk_span),
                 )
                 if len(a) == 0:
@@ -1215,6 +1450,7 @@ async def stream_speech(
                 y = np.concatenate(parts) if len(parts) != 1 else parts[0]
                 if len(y) == 0:
                     return None
+                metrics.audio_seconds(len(y) / sr)
                 if DEBUG_AUDIO:
                     sf.write(f'/app/app/{count}.wav', y, sr)
                     count += 1
@@ -1231,12 +1467,17 @@ async def stream_speech(
                 break
             if "error" in output:
                 raise HTTPException(status_code=400, detail=output["error"])
-            text_buf += output["result"]
-            last = 0
-            for m in TOKEN_RE.finditer(text_buf):
-                all_ids.append(int(m.group(1)))
-                last = m.end()
-            text_buf = text_buf[last:]
+            codes = getattr(output["result"], 'codes', None)
+            if codes is not None:
+                # the native engine (or a core serving it) sent the codes with the text: no regex
+                all_ids.extend(codes)
+            else:
+                text_buf += output["result"]
+                last = 0
+                for m in TOKEN_RE.finditer(text_buf):
+                    all_ids.append(int(m.group(1)))
+                    last = m.end()
+                text_buf = text_buf[last:]
             # emit every window that now has its full right-hand context available.
             # Windows grow geometrically (STREAM_CHUNK_GROWTH, capped at
             # STREAM_MAX_CHUNK_S): the first stays at chunk_size for TTFB, later ones
@@ -1724,6 +1965,52 @@ async def root():
     return {'version': VERSION or 'unknown'}
 
 
+@app.get('/health')
+async def health():
+    """Liveness: 503 only when this process cannot serve again without a restart (the native LM engine died)."""
+    if LM_BACKEND == 'native':
+        eng = lm_native.engine_if_loaded()
+        if eng is not None and not eng.alive:
+            return JSONResponse({'status': 'lm engine dead'}, status_code=503)
+    return {'status': 'ok'}
+
+
+@app.get('/ready')
+async def ready():
+    """Readiness: 503 while draining (DRAIN_FLAG exists: a preStop hook or app/serve_fused.py creates it), so the
+    Service stops sending new requests while the ones in flight finish."""
+    if metrics.draining():
+        return JSONResponse({'status': 'draining'}, status_code=503)
+    if LM_BACKEND == 'native' and lm_native.engine_if_loaded() is None:
+        return JSONResponse({'status': 'loading'}, status_code=503)
+    return {'status': 'ready'}
+
+
+_metrics_session = None
+
+
+@app.get('/metrics')
+async def prometheus_metrics():
+    """Prometheus metrics (app/metrics.py). A fused front end (CODEC_URL) adds the core's, labelled component."""
+    global _metrics_session
+    own = metrics.render()
+    if own is None:
+        raise HTTPException(status_code=404, detail='prometheus_client is not installed')
+    if not CODEC_URL:
+        return Response(own, media_type='text/plain; version=0.0.4; charset=utf-8')
+    core = b''
+    try:
+        if _metrics_session is None or _metrics_session.closed:
+            _metrics_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5))
+        async with _metrics_session.get(f'{CODEC_URL}/metrics') as r:
+            if r.status == 200:
+                core = await r.read()
+    except Exception as e:   # the front end's own metrics still go out
+        logging.warning(f'core /metrics unavailable: {e}')
+    body = metrics.merge({'frontend': own.decode(), **({'core': core.decode()} if core else {})})
+    return Response(body, media_type='text/plain; version=0.0.4; charset=utf-8')
+
+
 @app.get('/v1/audio/speaker')
 async def speaker():
     return SPEAKERS
@@ -1823,8 +2110,8 @@ async def speech_tokens_response(data, prompt, max_tokens, interleave, normalize
             'temperature': data.temperature, 'repetition_penalty': data.repetition_penalty}
     if DUMMY_TOKENS_FILE:
         completion, finish = DUMMY_TOKENS, 'stop'
-    elif LM_BACKEND == 'inprocess':
-        completion, finish = await speech_tokens.collect(lm_inprocess.stream(prompt, {**body, 'stream': True}))
+    elif LM_BACKEND in ('inprocess', 'native'):
+        completion, finish = await speech_tokens.collect(lm_local.stream(prompt, {**body, 'stream': True}))
     else:
         headers = {'accept': 'application/json', 'Content-Type': 'application/json'}
         if TTS_API_KEY:
@@ -1984,6 +2271,55 @@ async def vc_stream(
         speaking_rate=speaking_rate,
     )
 
+if LM_BACKEND == 'native':
+    # The fused core's internal API (see CODEC_URL in app/env.py): what front-end workers call instead of a vLLM
+    # server and a codec of their own. Bind the core to localhost; these routes are not for clients.
+
+    @app.get('/v1/models')
+    async def core_models():
+        return {'object': 'list', 'data': [{'id': MODEL_NAME, 'object': 'model', 'owned_by': 'tts-api-native'}]}
+
+    @app.post('/v1/completions')
+    async def core_completions(request: Request):
+        """vLLM's /v1/completions for one prompt, streaming or not, from the in-process engine. Each SSE chunk
+        also carries `speech_codes` (the N of its <|s_N|> tokens), which tts-api uses instead of a regex."""
+        body = await request.json()
+        params = {'max_tokens': int(body.get('max_tokens') or 16),
+                  'temperature': float(body.get('temperature', 1.0)),
+                  'repetition_penalty': float(body.get('repetition_penalty', 1.0))}
+        prompt, model = body['prompt'], body.get('model', MODEL_NAME)
+        if not body.get('stream'):
+            completion, finish = await speech_tokens.collect(lm_local.stream(prompt, params))
+            return {'object': 'text_completion', 'model': model,
+                    'choices': [{'index': 0, 'text': completion, 'finish_reason': finish}]}
+
+        async def sse():
+            gen = lm_local.stream(prompt, params)
+            try:
+                async for text, fr in gen:
+                    yield 'data: ' + json.dumps({'object': 'text_completion', 'model': model, 'choices': [
+                        {'index': 0, 'text': str(text), 'finish_reason': fr,
+                         'speech_codes': getattr(text, 'codes', None)}]}) + '\n\n'
+                yield 'data: [DONE]\n\n'
+            finally:
+                await gen.aclose()       # a front end that hung up: abort the sequence in the engine
+        return StreamingResponse(sse(), media_type='text/event-stream')
+
+    @app.post('/internal/decode')
+    async def core_decode(request: Request):
+        """int32 speech codes in, float32 PCM (24 kHz) out, through this process's batched codec."""
+        codes = np.frombuffer(await request.body(), dtype=np.int32).tolist()
+        _, y = await decode_speech_token(codes)
+        return Response(np.asarray(y, dtype=np.float32).tobytes(), media_type='application/octet-stream')
+
+    @app.post('/internal/encode')
+    async def core_encode(request: Request):
+        """float32 audio (16 kHz) in, int32 speech codes out (the VC reference clip)."""
+        y = np.frombuffer(await request.body(), dtype=np.float32).copy()
+        codes = await encode_audio(y)
+        return Response(np.asarray([int(c) for c in codes], dtype=np.int32).tobytes(),
+                        media_type='application/octet-stream')
+
 if len(SENTRY_DSN):
     @app.get("/sentry-debug")
     async def trigger_error():
@@ -1991,6 +2327,16 @@ if len(SENTRY_DSN):
 
 app.state.background_dynamic_batching = asyncio.create_task(dynamic_batching())
 app.state.background_vc_dynamic_batching = asyncio.create_task(vc_dynamic_batching())
+
+if CODEC_MASKED_BATCH and CODEC_MASKED_PREWARM_T and device_type == "cuda" and codec is not None:
+    _t = time.time()
+    for _tp in range(CODEC_PAD_TO, CODEC_MASKED_PREWARM_T + 1, CODEC_PAD_TO):
+        _b = 1
+        while _b <= CODEC_MASKED_MAX_ROWS:
+            _masked_graph(_b, _tp)
+            _b *= 2
+    logging.warning(f'prewarmed {len(masked_graphs)} masked codec CUDA graphs (up to {CODEC_MASKED_PREWARM_T} tokens'
+                    f' x batch 1..{CODEC_MASKED_MAX_ROWS}) in {time.time() - _t:.1f} s')
 
 loop = asyncio.get_running_loop()
 t1 = threading.Thread(

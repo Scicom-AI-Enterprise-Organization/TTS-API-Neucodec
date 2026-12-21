@@ -14,6 +14,22 @@ from typing import AsyncIterator, Awaitable, Callable, Optional, Tuple
 TOKEN_RE = re.compile(r'<\|s_(\d+)\|>')
 
 
+class Delta(str):
+    """An LM text delta that also carries its speech codes (the N of each <|s_N|> in it, in order). The native
+    engine, and a core serving it over HTTP (`speech_codes` in each SSE chunk), send them, so the stitcher does not
+    regex the codes back out of the text. Anything that only wants the text uses it as the str it is."""
+    codes: list
+
+
+def delta(text: str, codes) -> str:
+    """`text` as a Delta carrying `codes`; plain `text` when there are none to carry."""
+    if codes is None:
+        return text
+    d = Delta(text)
+    d.codes = list(codes)
+    return d
+
+
 def parse_ids(text: str) -> list[int]:
     """The speech-token ids in an LM completion, in order (anything else is ignored)."""
     return [int(m) for m in TOKEN_RE.findall(text or '')]
@@ -46,7 +62,7 @@ async def http_deltas(session_post: Callable[..., Awaitable], url: str, headers:
                 choice = json.loads(payload)['choices'][0]
             except (ValueError, KeyError, IndexError):
                 continue
-            yield choice.get('text') or '', choice.get('finish_reason')
+            yield delta(choice.get('text') or '', choice.get('speech_codes')), choice.get('finish_reason')
 
 
 def response_body(*, model: str, voice: str, text_in: str, normalized: str, completion: str,

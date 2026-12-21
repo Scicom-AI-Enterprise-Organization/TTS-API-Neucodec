@@ -20,12 +20,47 @@ MODEL_NAME = os.environ.get('MODEL_NAME', 'TTS-model')
 #              either way, so a checkpoint can be judged through the serving path from one
 #              process. ⚠ Run it with ONE uvicorn worker: every worker loads its own engine.
 #              bench/serve_inprocess.py launches it on chosen GPUs and a free port.
+#   native     this process runs the LM on its own engine (app/lm_native/: torch + FlashInfer, continuous
+#              batching, CUDA graphs, vLLM's sampling), no vLLM at all: the LM and the codec on one card in
+#              one process. ⚠ ONE uvicorn worker, as for inprocess.
 LM_BACKEND = os.environ.get('LM_BACKEND', 'http').strip().lower()
-if LM_BACKEND not in ('http', 'inprocess'):
-    raise ValueError(f"LM_BACKEND must be 'http' or 'inprocess', got {LM_BACKEND!r}")
+if LM_BACKEND not in ('http', 'inprocess', 'native'):
+    raise ValueError(f"LM_BACKEND must be 'http', 'inprocess' or 'native', got {LM_BACKEND!r}")
 LM_MODEL = os.environ.get('LM_MODEL', '')                     # local dir or HF repo id
-if LM_BACKEND == 'inprocess' and not LM_MODEL:
-    raise ValueError('LM_BACKEND=inprocess needs LM_MODEL (a checkpoint dir or HF repo id)')
+if LM_BACKEND in ('inprocess', 'native') and not LM_MODEL:
+    raise ValueError(f'LM_BACKEND={LM_BACKEND} needs LM_MODEL (a checkpoint dir or HF repo id)')
+LM_REVISION = os.environ.get('LM_REVISION', '')                # native: HF revision of LM_MODEL ('' = main)
+LM_KV_GB = float(os.environ.get('LM_KV_GB', '16'))             # native: KV cache size, GiB
+LM_PREFILL_BUDGET = int(os.environ.get('LM_PREFILL_BUDGET', '8192'))  # native: prompt tokens per step
+LM_CUDA_GRAPH = os.environ.get('LM_CUDA_GRAPH', 'true').lower() == 'true'  # native: decode CUDA graphs
+# Fused, with several front ends (see app/fused.py): ONE core process owns the GPU (LM_BACKEND=native: the LM engine
+# AND NeuCodec in one CUDA context, so nothing time-slices the card) and serves /v1/completions (vLLM-shaped, plus
+# `speech_codes`) and /internal/decode|encode; N front-end workers run everything else (HTTP, normalizer, prompts,
+# stitching) with LM_BACKEND=http TTS_API=<core> and CODEC_URL=<core>. CODEC_URL set = this process is a front end:
+# no codec, no GPU; decode and encode go to the core. Empty = the codec is in this process, as always.
+CODEC_URL = os.environ.get('CODEC_URL', '').rstrip('/')
+# CODEC_MERGE: the codec compute thread merges every queued decode of the same token length into one batch (up to
+# MAX_BATCH_SIZE rows) before running it. See _merge_by_length in app/main.py.
+CODEC_MERGE = os.environ.get('CODEC_MERGE', 'true').lower() == 'true'
+CODEC_STREAM_PRIORITY = int(os.environ.get('CODEC_STREAM_PRIORITY', '-1'))  # see h2d_stream in app/main.py
+CUDA_GRAPH_SHARED_POOL = os.environ.get('CUDA_GRAPH_SHARED_POOL', 'true').lower() == 'true'  # see CUDAGraphsWrapper.wrap
+# CODEC_MASKED_BATCH: the codec compute thread merges every queued decode, of ANY lengths, into padded batches decoded
+# with app/codec_masked.py, which masks each row to its own length (exact in fp32; TF32 noise otherwise, as the stock
+# decode has). Rows are padded to a multiple of CODEC_PAD_TO tokens and batches to a power of two up to
+# CODEC_MASKED_MAX_ROWS, so a few CUDA graphs cover every shape; CODEC_MASKED_PREWARM_T captures them at startup for
+# lengths up to that many tokens (0 = capture lazily, on first use).
+CODEC_MASKED_BATCH = os.environ.get('CODEC_MASKED_BATCH', 'false').lower() == 'true'
+CODEC_PAD_TO = int(os.environ.get('CODEC_PAD_TO', '32'))
+CODEC_MASKED_MAX_ROWS = int(os.environ.get('CODEC_MASKED_MAX_ROWS', '16'))
+CODEC_MASKED_PREWARM_T = int(os.environ.get('CODEC_MASKED_PREWARM_T', '0'))
+# CODEC_DECODE_BUCKETS: decode lengths (tokens) a streaming window is widened to, by taking more real past tokens on
+# its left, so every decode is one of a few shapes: prewarmed graphs (CUDA_GRAPH_PREWARM = the same list) and
+# same-length merging (CODEC_MERGE). Without it each request's last window has its own length and decodes eagerly.
+CODEC_DECODE_BUCKETS = sorted(int(t) for t in os.environ.get('CODEC_DECODE_BUCKETS', '').replace(',', ' ').split())
+# native: Python's GIL switch interval while the engine runs, in seconds. The engine thread drops the GIL while it
+# waits on the GPU each step, and taking it back from a busy event loop waits up to the switch interval (default
+# 5 ms) EVERY step: at 64 streams that, not the GPU, capped the LM at ~240 steps/s. 0 = leave Python's default.
+LM_SWITCH_INTERVAL = float(os.environ.get('LM_SWITCH_INTERVAL', '0.0002'))
 LM_TENSOR_PARALLEL_SIZE = int(os.environ.get('LM_TENSOR_PARALLEL_SIZE', '1'))
 LM_GPU_MEMORY_UTILIZATION = float(os.environ.get('LM_GPU_MEMORY_UTILIZATION', '0.3'))
 LM_DTYPE = os.environ.get('LM_DTYPE', 'bfloat16')
@@ -123,6 +158,12 @@ MAX_BATCH_SIZE = int(os.environ.get('MAX_BATCH_SIZE', '16'))
 # Set to 0 to disable the timeout.
 BATCH_TIMEOUT = float(os.environ.get('BATCH_TIMEOUT', '120'))
 CUDA_GRAPH_BATCH = eval(os.environ.get('CUDA_GRAPH_BATCH', '[]'))
+# CUDA_GRAPH_PREWARM: exact decode lengths (TOKENS, not seconds) whose graphs are captured at startup for every batch
+# size 1..MAX_BATCH_SIZE, into the same cache CUDA_GRAPH_LAZY fills. Exact shapes, so no padding (unlike
+# CUDA_GRAPH_BATCH). The streaming window schedule makes nearly every decode one of a few lengths: with the defaults
+# 47 (first window), 121 and 269 tokens were 84% of 1,650 decodes, so prewarming them keeps captures off the serving
+# path. Only with CUDA_GRAPH_LAZY=true. Empty = off.
+CUDA_GRAPH_PREWARM = [int(t) for t in os.environ.get('CUDA_GRAPH_PREWARM', '').replace(',', ' ').split()]
 """
 Empty = eager decode. On CUDA, enabling buckets is the single biggest codec win (~1.7x).
 Buckets are seconds x50 tokens and must cover the decode window sizes: with growing

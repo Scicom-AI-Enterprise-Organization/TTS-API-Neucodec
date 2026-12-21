@@ -33,3 +33,4 @@ wandb>=0.21.0
 distilcodec @ git+https://github.com/mesolitica/DistilCodec
 wan @ git+https://github.com/Scicom-AI-Enterprise-Organization/wan
 neucodec @ git+https://github.com/Scicom-AI-Enterprise-Organization/neucodec
+prometheus_client

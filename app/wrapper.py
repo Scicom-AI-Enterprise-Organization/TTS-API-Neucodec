@@ -11,13 +11,19 @@ class CUDAGraphsWrapper:
     
     @staticmethod
     def wrap(fn, inputs, kwargs=None, warmup_iters=5, stream=None,
-             capture_error_mode="thread_local"):
+             capture_error_mode="thread_local", pool=None):
         """`capture_error_mode` defaults to "thread_local" so a graph can be captured
         while the rest of the app keeps running. Under CUDA's default "global" mode the
         whole context enters capture, and any CUDA call from another thread -- the batch
         thread's `pin_memory()`, for one -- dies with "operation not permitted when
         stream is capturing". That is fine when every graph is captured at startup; it is
-        fatal once capture happens lazily, mid-serving."""
+        fatal once capture happens lazily, mid-serving.
+
+        `pool` (torch.cuda.graph_pool_handle()) shares one memory pool between graphs. Safe here because a graph's
+        static inputs and outputs are allocated OUTSIDE capture (the clone and the warm-up output above), so only
+        intermediates live in the pool, and graphs sharing it must never replay concurrently: the codec's single
+        compute thread replays one at a time. Without it every graph keeps its own pool (~100 MB each), which is
+        what capped the number of shapes worth capturing."""
         if kwargs is None:
             kwargs = {}
 
@@ -41,7 +47,7 @@ class CUDAGraphsWrapper:
         
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.stream(capture_stream), torch.no_grad():
-            graph.capture_begin(capture_error_mode=capture_error_mode)
+            graph.capture_begin(pool=pool, capture_error_mode=capture_error_mode)
             output = fn(*inputs_static, **kwargs)
             if run_loop:
                 for i in range(len(outputs_static)):
