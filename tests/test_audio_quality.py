@@ -16,7 +16,7 @@ The ear is software, so each check names what it trusts:
   pitch        librosa pyin (0.11.0; 1.0.0 segfaults in pyin), in semitones against the median
                of the same language's statements
   pace         syllables (vowel groups, Han characters) per second of the speech span
-  level        RMS of the speech frames (STREAM_NORMALIZE's job) and clipped samples
+  level        RMS of the speech frames (the LM's own level unless STREAM_NORMALIZE is on) and clipped samples
   naturalness  the MOS API (MOS_API + MOS_API_KEY from .env, POST /predict?reps=16 with a wav;
                skipped without it). 16 reps, never 1: the score is stochastic, ±0.17 MOS at
                reps=1 on a bit-identical file, which is bigger than the effects worth catching
@@ -93,9 +93,9 @@ THRESHOLDS = {
                                 # in INTERLEAVE.md), so a mean above +0.3 means interleave broke
     'join_p90_st': 4.0,         # 2.09 to 3.24
     'level_db': 2.5,            # a take's speech level vs the run median
-    'level_share': 0.06,        # 0 to 0.033
+    'level_share': 0.06,        # 0 to 0.033 with the loudness gain; as decoded (the default since 2026-12-23) 4 of 72 = 0.056
     'clip_frac': 0.001,         # a take with this share of samples at full scale is clipped
-    'clip_share': 0.02,         # 0, 0, 0, 1 of 152 (0.12%; the limiter keeps the rest under 0.03%)
+    'clip_share': 0.02,         # 0, 0, 0, 1 of 152 (0.12%; the limiter keeps the rest under 0.03%); as decoded 0 of 144, worst take 0.021%
     'first_word_share': 0.93,   # onset murmur swallows the first word (0.956 to 0.985)
     'mos_mean': 2.7,            # en 3.02 to 3.03, ms 2.83 to 2.88, zh 2.92 to 2.97
     'mos_low': 2.0,

@@ -22,6 +22,71 @@ Two services, one GPU each:
 | Throughput | ~200 audio-s/s at concurrency 32 |
 | RTF | 0.10 single-stream, 0.15 at concurrency 32 |
 
+## Two backends, one API
+
+| backend | run it with | model | output |
+|---|---|---|---|
+| LM + NeuCodec, the default (everything below, unless it says otherwise) | `uvicorn app.main:app` | a speech-token LM on vLLM or in process, NeuCodec decode | 24 kHz |
+| **VoxCPM2** (added 2026-12-23) | `TTS_BACKEND=voxcpm2 uvicorn app.main:app --workers 1` | [openbmb/VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) (Apache-2.0) on the [nanovllm-voxcpm](https://github.com/a710128/nanovllm-voxcpm) engine (MIT) | 48 kHz generated, 24 kHz served |
+
+`TTS_BACKEND` (`neucodec` by default, or `voxcpm2`) picks the backend; the start command is the same. Both answer the same routes with the same request fields, so a client does not change.
+
+### VoxCPM2 backend
+
+```mermaid
+flowchart LR
+  T["text"] --> N["normalize"] --> E["engine, one process per GPU<br/>continuous batching"]
+  E -->|"0.16 s chunks, 48 kHz"| R["48 to 24 kHz"] --> A["PCM / WAV / SSE"]
+```
+
+- **No codec tokens.** VoxCPM2 generates audio latents with a diffusion decoder and streams 0.16 s chunks as it goes.
+- **Continuous batching.** A request joins the running batch at the next step. One API process; the engine runs in its own process per GPU.
+- **Voices** come from `VOICES_FILE`: a LoRA checkpoint, a prompt clip with its transcript, a reference clip, or nothing (a fine-tuned model speaking as itself).
+
+```bash
+uv venv --python 3.12 && uv pip install -r requirements-voxcpm.txt     # its own environment (torch 2.8 + flash-attn)
+
+cat > voices.json <<'JSON'
+{"agent": {"lora": "/models/loras/agent/step_0000300"},
+ "husein": {"prompt_wav": "clips/husein.wav", "prompt_text": "what the clip says", "ref_wav": "clips/husein.wav"}}
+JSON
+
+TTS_BACKEND=voxcpm2 VOXCPM_MODEL=openbmb/VoxCPM2 VOICES_FILE=voices.json DEFAULT_SPEAKER=agent \
+  uvicorn app.main:app --host 0.0.0.0 --port 9091 --workers 1
+```
+
+| variable | default | what it does |
+|---|---|---|
+| `VOXCPM_MODEL` | `openbmb/VoxCPM2` | model directory or Hugging Face id. A full fine-tune checkpoint directory works as is. |
+| `VOXCPM_DEVICES` | `0` | GPU indices; one engine process each |
+| `VOXCPM_MAX_NUM_SEQS` | `64` | sequences generating at once per GPU |
+| `VOXCPM_GPU_MEMORY_UTILIZATION` | `0.9` | share of the card for the engine's KV cache; on a shared card it must cover the other process too |
+| `VOXCPM_MAX_LORAS`, `VOXCPM_MAX_LORA_RANK` | `0`, `32` | LoRA slots; raised automatically to the LoRAs named in `VOICES_FILE` |
+| `VOICES_FILE`, `DEFAULT_SPEAKER`, `UNKNOWN_VOICE` | | the voice table; an unknown voice speaks as the default (`error` = 400) |
+| `VOXCPM_TEMPERATURE`, `VOXCPM_CFG_VALUE`, `VOXCPM_MAX_TOKENS` | `1.0`, `2.0`, `2000` | request defaults (`max_tokens` counts 0.16 s patches) |
+| `OUTPUT_SAMPLE_RATE` | `24000` | `48000` serves the audio as generated |
+
+What differs from the LM + NeuCodec backend:
+
+| request | VoxCPM2 backend |
+|---|---|
+| `repetition_penalty`, `playback_speed`, `playback_overlap_speed`, `stream_normalize`, `max_retain_interleave`, `return_prompt` | accepted, ignored |
+| `response_format: "tokens"` | 400: there are no speech tokens |
+| `interleave_id` | accepted. The normalizer still gets the call's earlier texts; the audio is not prompted with earlier chunks. |
+| `cfg_value`, `seed` | new, optional |
+| a text that opens with `(...)` | the brackets are dropped: VoxCPM2 reads a leading bracket as a voice description |
+
+Measured 2026-12-23 on one H20 card **shared with a training run at 100 %** (`bench/latency_bench.py`, LoRA voice, 780 requests, 0 errors), so a lower bound:
+
+| concurrency | first audio byte p50 | real-time factor p50 | audio-s/s |
+|---|---|---|---|
+| 1 | 90 ms | 0.25 | 4.0 |
+| 8 | 137 ms | 0.47 | 16.2 |
+| 16 | 161 ms | 0.68 | 23.0 |
+| 32 | 188 ms | 1.01 | 31.2 |
+
+One card held about 16 real-time streams with margin there. The LM + NeuCodec backend does several times that per card. Not yet measured on a free card, and no listening verdict yet.
+
 ## Reports
 
 Every number in this README comes from a report. The list, with figures for each: [report.md](report.md).
@@ -66,7 +131,7 @@ Copy [.env_example](.env_example) to `.env` and adjust as needed. See [app/env.p
 | `DEFAULT_NORMALIZER_MODE` | `rule` | Default for the `mode` request field: `rule` (legacy pipeline), `llm`, or `spoken` (rule-based replica of the LLM normalizer, see below) |
 | `STREAM_CROSSFADE` | `true` | Context-primed windows + raised-cosine crossfade at chunk boundaries (removes the boundary click; `false` = legacy hard cut) |
 | `CROSSFADE_MS` | `12.0` | Crossfade blend width in ms |
-| `STREAM_NORMALIZE` | `true` | Loudness-normalize streamed audio toward `TARGET_RMS_DB` (running per-utterance estimate; kills the 3–10 dB run-to-run LM loudness variance and full-scale clipping) |
+| `STREAM_NORMALIZE` | `false` | Off since 2026-12-23: the API serves the codec's output as decoded. `true` loudness-normalizes streamed audio toward `TARGET_RMS_DB` (running per-utterance estimate, tanh limiter above 0.85) |
 | `TARGET_RMS_DB` | `-16.0` | Target active-speech RMS (dBFS) when `STREAM_NORMALIZE` is on |
 | `MAX_GAIN_DB` / `GAIN_SLEW_DB` | `12` / `1` | Gain clamp and max gain change per chunk |
 | `DYNAMIC_BATCHING` | `true` | Batch concurrent decode calls (free at concurrency 1) |
@@ -78,7 +143,7 @@ Copy [.env_example](.env_example) to `.env` and adjust as needed. See [app/env.p
 | `VC_ENCODER_REPO` | `Scicom-intl/Tiny-NeuCodec-Encoder` | Hugging Face repository a bare model name (`S4`) is looked up in |
 | `VC_ENCODER_BF16` | `true` | Run the distilled encoder's transformer in 16-bit floats (the setting it was measured with). CUDA only |
 | `VC_ENCODER_FREE_TEACHER` | `true` | With `VC_ENCODER` set, drop the w2v-BERT model NeuCodec loaded for its own encoder: 3.1 GB of weights on the GPU become 1.3 GB (S4) per worker |
-| `CODEC_DECODER` | ` ` (NeuCodec's own) | Decoder backbone for every speech-token decode, from [Tiny NeuCodec](https://huggingface.co/Scicom-intl/Tiny-NeuCodec). `decoder-finetuned`: NeuCodec's backbone trained further on recordings, same size and speed, closer to the recording. `decoder-conv`: a 50M conv backbone, about 2.4x faster per decode, sounds like NeuCodec's. Both read NeuCodec's own codes. Also takes a local model folder. Not yet listening-tested in this API |
+| `CODEC_DECODER` | ` ` (NeuCodec's own) | Decoder backbone for every speech-token decode, from [Tiny NeuCodec](https://huggingface.co/Scicom-intl/Tiny-NeuCodec). `decoder-finetuned`: NeuCodec's backbone trained further on recordings, same size and speed, closer to the recording. `decoder-conv`: a 50M conv backbone, about 2.4x faster per decode, sounds like NeuCodec's. Both read NeuCodec's own codes. Also takes a local model folder. Neither has passed a listening test in this API. **For the production voice:** a voice-specific decoder kept in a private repository (set `CODEC_DECODER_REPO` to it and `CODEC_DECODER` to its folder, or give the folder's path). It is NeuCodec's backbone trained on the language model's own sampled codes against recordings (`finetune/decoder/`), and was chosen by ear on 2026-12-24 over the released decoder; b300 production serves it since then. Trained on the default English voice only, so the other voices are unchecked by ear |
 | `CODEC_DECODER_REPO` | `Scicom-intl/Tiny-NeuCodec` | Hugging Face repository a bare decoder name is looked up in |
 | `DEBUG_AUDIO` | `false` | Save intermediate audio chunks to disk |
 | `SENTRY_DSN` | ` ` | Sentry DSN for error tracking |
@@ -592,7 +657,7 @@ Accepts a JSON body.
 | `normalize_malaysian` | bool | `DEFAULT_NORMALIZE_MALAYSIAN` (`false`) | Apply Malaysian text normalization |
 | `mode` | `rule` \| `llm` \| `spoken` | `DEFAULT_NORMALIZER_MODE` (`rule`) | Normalization engine (see `/v1/audio/normalize`); `llm` falls back to `spoken` if the LLM call fails or is not configured, so speech is still produced |
 | `prompt` | string | none | `llm` mode only: extra instructions for the LLM normalizer, e.g. `"normalize this in Malay"` (see `/v1/audio/normalize`). Ignored by the `spoken` fallback |
-| `stream_normalize` | bool | `STREAM_NORMALIZE` (`true`) | Per-utterance loudness normalization toward `TARGET_RMS_DB` |
+| `stream_normalize` | bool | `STREAM_NORMALIZE` (`false`) | Per-utterance loudness normalization toward `TARGET_RMS_DB`. Off by default: the audio is the codec's output as decoded |
 | `speaking_rate` | float | `DEFAULT_SPEAKING_RATE` (`1.0`) | Speaking rate, `0.5`–`2.0`: `1.3` speaks 30% faster, `0.8` slower, **pitch unchanged**. Also accepted as `speed` (OpenAI-compatible clients). See [Speaking rate](#speaking-rate) |
 | `interleave_id` | string | none | Interleaved generation: requests sharing this id continue each other's prosody. **Needs an interleave-trained LM. No open-source TTS model supports this.** Aliases `request_id` / `context_id`; header `X-Interleave-Id` / `X-Context-Id`. See [Interleaved generation](#interleaved-generation) |
 | `max_retain_interleave` | int | `MAX_RETAIN_INTERLEAVE` (`5`) | How many previous turns of that id go into the prompt (`0` = no turn limit, seconds cap only). Same model requirement as `interleave_id` |
@@ -923,11 +988,19 @@ reproduce, use the scripts in [`bench/deploy/`](bench/deploy) (`setup_pod.sh`, `
 The rig also quantified utterance-to-utterance loudness variance. The LM's sampled speech tokens
 carry loudness, so identical text at temperature 0.6–0.7 spans **3–10 dB** active-RMS, different
 voices sit ~5 dB apart in natural level, and roughly half of hot utterances clip at full scale.
-`STREAM_NORMALIZE=true` (default, per-request `stream_normalize`) collapses the spread to **< 2 dB**
+`STREAM_NORMALIZE=true` (per-request `stream_normalize`) collapses the spread to **< 2 dB**
 with no added latency. It applies one static gain per utterance, locked after the first ~1 s of voiced
 audio so it cannot drift mid-utterance, caps the boost by running-peak headroom, and uses a tanh
 soft-knee limiter instead of a hard clip. It holds through the whole transport: per-utterance sd stayed
 **0.92–1.26 dB** at every concurrency measured.
+
+**It is off by default since 2026-12-23.** The API serves the codec's output as decoded: no loudness
+gain, no limiter, no fade-in (`FADE_IN_MS=0`). Measured on production's model the same day (12
+voicebot lines, 6 takes each, the default voice): the gain averaged +1.1 dB and pushed the peaks of
+41 of 72 utterances into the tanh limiter. As decoded, 22 of 144 takes touch full scale (longest
+flat run 4 samples, at most 0.02% of a take's samples), level sd is 1.3 dB against 0.8 dB, and
+takes of one text sit 2.7 to 3.6 dB apart (median) against 1.3 dB. No take opened on a click, with
+or without the fade. Set `STREAM_NORMALIZE=true` and `FADE_IN_MS=10` to get the old output back.
 
 Streaming decode quality is near one-shot. The stitcher decodes **growing windows**: the first is
 `playback_speed`×50 tokens, then ×`STREAM_CHUNK_GROWTH` per step up to `STREAM_MAX_CHUNK_S`. Every

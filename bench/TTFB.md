@@ -385,3 +385,32 @@ python bench/livekit/load_client.py --concurrency 4 --utterances 12 --texts benc
 ```
 
 Raw JSON: `bench/results/latency-2026-09-21/`.
+
+## 2026-12-23: what the 0.75 s first window does to the start of a sentence
+
+Asked after listening: "why starting sounds fading or like in underwater". Measured on production (b300 node-4,
+`tts-api-fused` 832cfcd, one GPU for LM and codec), no loudness gain, the default voice.
+
+The decoder is non-causal, so the first window, decoded with little audio after it, differs from a decode of the whole
+utterance. The same tokens (temperature 0, 12 texts) were decoded with each first window and held against one decode
+of everything. Distance = mean band-energy difference in dB over 20 ms speech frames.
+
+| first window / look-ahead (s) | first-byte p50 (ms) | distance, first 0.74 s (dB) | distance after (dB) | worst text, energy above 3 kHz at the start (dB) |
+|---|---|---|---|---|
+| 0.75 / 0.2 (production) | 93 | 1.94 | 0.48 | -4.0 |
+| 1.0 / 0.2 | 114 | 1.49 | 0.47 | -1.1 |
+| 0.75 / 0.5 | 121 | 1.38 | 0.44 | -1.7 |
+| 1.0 / 0.5 | 142 | 1.35 | 0.34 | -2.3 |
+| 1.5 / 0.2 | 156 | 1.26 | 0.43 | -1.7 |
+| 2.0 / 0.2 | 205 | 1.04 | 0.44 | -1.1 |
+| 3.0 / 0.2 | 289 | 0.71 | 0.36 | -0.8 |
+
+- The start is four times further from a one-shot decode than the rest (1.94 against 0.48 dB), and on the worst text
+  it has 4 dB less energy above 3 kHz. That is the dull opening.
+- What matters is window plus look-ahead: 0.95 s gives 1.94 dB, about 1.2 s gives 1.4 to 1.5, 2.2 s gives 1.0.
+- `DEFAULT_PLAYBACK_SPEED=1.0` costs 21 ms of first byte and removes the worst case. That is the suggested setting;
+  it is not deployed.
+- First byte here is single stream, `mode=spoken` (no normalizer LLM), 27 requests a setting, p90 within 2 ms of p50.
+- Not judged by ear yet. The listening files for 0.75 / 0.2, 0.75 / 0.5, 2.0 / 0.2 and one-shot were handed over.
+- Separate from this: the released decoder itself drops and thins parts of words whatever the window
+  (`finetune/decoder/README.md`).

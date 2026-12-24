@@ -98,18 +98,24 @@ DEFAULT_NORMALIZER_MODE = os.environ.get('DEFAULT_NORMALIZER_MODE', 'rule')
 # behaviour. CROSSFADE_MS is the blend width (bounded to the context/chunk size).
 STREAM_CROSSFADE = os.environ.get('STREAM_CROSSFADE', 'true').lower() == 'true'
 CROSSFADE_MS = float(os.environ.get('CROSSFADE_MS', '12.0'))
-# Streaming loudness normalization (on by default): the LM's sampled speech tokens carry
-# loudness, so utterance level varies run-to-run (measured 3.5-10 dB active-RMS spread on
-# identical text at temp 0.6-0.7) and hot utterances hard-clip at full scale. The
-# crossfade stitcher keeps a running active-RMS estimate over the utterance's emitted
-# audio and applies a gain toward TARGET_RMS_DB, slewed by <=GAIN_SLEW_DB per chunk
-# (first chunk jumps straight to the estimate) and clamped to +/-MAX_GAIN_DB.
-# Set STREAM_NORMALIZE=false for the raw decoder level.
-STREAM_NORMALIZE = os.environ.get('STREAM_NORMALIZE', 'true').lower() == 'true'
-# Raised-cosine fade-in over the first FADE_IN_MS of every response (app/fade.py). ~5-7% of
-# requests start mid-waveform because the LM's first tokens are already voiced; without
-# this, playback opens on a click and a clipped first phoneme. 0 disables.
-FADE_IN_MS = float(os.environ.get('FADE_IN_MS', '10'))
+# The served audio is the codec's output as decoded (2026-12-23): no loudness gain, no limiter and
+# no fade-in unless a deployment or a request asks for one. The two knobs below are the
+# post-processing that used to be on by default. On production's model (72 takes per arm,
+# the default voice) the loudness gain averaged +1.1 dB and pushed the peaks of 41 of 72
+# utterances into its tanh limiter; as decoded, 11 of 72 touch full scale (longest flat run 3
+# samples) and takes of one text sit 2.7 dB apart (median; 1.3 dB with the gain).
+#
+# Streaming loudness normalization (off by default): the LM's sampled speech tokens carry
+# loudness, so utterance level varies run-to-run. With it on, the crossfade stitcher keeps a
+# running active-RMS estimate over the utterance's emitted audio and applies a gain toward
+# TARGET_RMS_DB, slewed by <=GAIN_SLEW_DB per chunk (first chunk jumps straight to the
+# estimate) and clamped to +/-MAX_GAIN_DB, then rounds peaks above 0.85 with a tanh soft knee.
+# Requests turn it on with `stream_normalize: true`.
+STREAM_NORMALIZE = os.environ.get('STREAM_NORMALIZE', 'false').lower() == 'true'
+# Raised-cosine fade-in over the first FADE_IN_MS of every response (app/fade.py), off by
+# default (0). ~5-7% of requests start mid-waveform because the LM's first tokens are already
+# voiced, and can open on a click; FADE_IN_MS=10 removes it (bench/FADE_IN.md).
+FADE_IN_MS = float(os.environ.get('FADE_IN_MS', '0'))
 # Growing decode windows for the crossfade stitcher: the first chunk stays at
 # chunk_size (TTFB unchanged), each next window is chunk_size * GROWTH^k, capped at
 # STREAM_MAX_CHUNK_S seconds. Bigger windows decode closer to the one-shot result
@@ -282,6 +288,10 @@ VC_ENCODER_FREE_TEACHER = os.environ.get('VC_ENCODER_FREE_TEACHER', 'true').lowe
 # CODEC_DECODER_REPO (app/tiny_decoder.py): `decoder-finetuned` is NeuCodec's backbone trained further on recordings
 # (same size and speed, closer to the recording), `decoder-conv` a 50M conv backbone (3 to 4.5x faster per decode,
 # sounds like the released decoder). Both read NeuCodec's own codes, so the LM and the encoder are untouched.
+# For the production voice: CODEC_DECODER=<folder> with CODEC_DECODER_REPO=<the private repository that holds it>,
+# or the path of that folder. Trained on the LM's own sampled codes against recordings (finetune/decoder/), chosen by
+# ear on 2026-12-24 over the released decoder, which sounded fuzzy on the LM's takes. b300 serves it since that day.
+# Trained on the default English voice only: on the Malay and Mandarin voices it is not checked by ear.
 CODEC_DECODER = os.environ.get('CODEC_DECODER', '')
 CODEC_DECODER_REPO = os.environ.get('CODEC_DECODER_REPO', 'Scicom-intl/Tiny-NeuCodec')
 
