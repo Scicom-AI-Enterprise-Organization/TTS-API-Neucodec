@@ -1,0 +1,24 @@
+# The VoxCPM2 backend: app/voxcpm_main.py on the nanovllm-voxcpm engine. Python 3.12 for the flash-attn wheel.
+FROM pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
+
+RUN apt update && \
+    apt install -y git ffmpeg build-essential
+
+RUN pip install --upgrade pip
+
+COPY requirements-voxcpm.txt ./
+
+RUN pip install -r requirements-voxcpm.txt
+
+WORKDIR /app
+
+COPY app ./app
+
+# The commit this image is built from, returned by GET /:
+#   docker build -f Dockerfile_voxcpm --build-arg VERSION=$(git rev-parse --short HEAD) .
+ARG VERSION=
+ENV VERSION=${VERSION}
+
+# TTS_BACKEND picks what app.main is (app/__init__.py). One worker: the engine is one process per GPU, started by this one.
+ENV TTS_BACKEND=voxcpm2
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9091", "--workers", "1"]
