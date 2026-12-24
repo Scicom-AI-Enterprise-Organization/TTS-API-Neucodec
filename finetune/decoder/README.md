@@ -72,7 +72,7 @@ python -m finetune.decoder.export /runs/voice-gan/s10000.pt /models/decoder-voic
 CODEC_DECODER=/models/decoder-voice uvicorn app.main:app --port 9091
 ```
 
-## Training on the language model's own codes (2026-12-24, the decoder that serves the production voice)
+## Training on the language model's own codes (2026-12-24; served for 75 minutes, then reverted by ear)
 
 A decoder trained on real codes did not fix what the listener heard on served takes ("still bad, fuzzing", every
 decoder). The served model samples its codes, and they are not a recording's codes: on held-out recordings the sampled
@@ -102,7 +102,7 @@ python -m finetune.decoder.train --data /data/dec --out /runs/tx --mix studio=1 
 | released decoder | 7.26 | 6.73 | fuzzy |
 | trained on recordings, mel only | 6.40 | 4.42 | fuzzy |
 | model codes, mel only | 6.32 | 4.43 | too smooth, digital artifact |
-| model codes, mel + STFT + texture + GAN, 8,000 steps | 7.57 | 6.68 | chosen |
+| model codes, mel + STFT + texture + GAN, 8,000 steps | 7.57 | 6.68 | chosen on this page, reverted after 75 minutes in production |
 
 On 31 held-out clips with real codes the chosen decoder drops no word (released: 1 clip) and reads 16.5 / 28.8
 shortfalls a minute (released 28.6 / 59.3). It is 3.1 hours of one voice: the other voices and Mandarin were checked

@@ -290,7 +290,9 @@ VC_ENCODER_FREE_TEACHER = os.environ.get('VC_ENCODER_FREE_TEACHER', 'true').lowe
 # sounds like the released decoder). Both read NeuCodec's own codes, so the LM and the encoder are untouched.
 # For the production voice: CODEC_DECODER=<folder> with CODEC_DECODER_REPO=<the private repository that holds it>,
 # or the path of that folder. Trained on the LM's own sampled codes against recordings (finetune/decoder/), chosen by
-# ear on 2026-12-24 over the released decoder, which sounded fuzzy on the LM's takes. b300 serves it since that day.
+# ear on 2026-12-24 over the released decoder on a page of one-shot decodes. It then served on b300 for 75 minutes and
+# was reverted by ear the same day: next to the released decoder on the same tokens the listener still heard fuzz.
+# So the released decoder is the only one that has kept a listening verdict in production.
 # Trained on the default English voice only: on the Malay and Mandarin voices it is not checked by ear.
 CODEC_DECODER = os.environ.get('CODEC_DECODER', '')
 CODEC_DECODER_REPO = os.environ.get('CODEC_DECODER_REPO', 'Scicom-intl/Tiny-NeuCodec')
