@@ -93,8 +93,8 @@ class Texture:
     losses pull noise-like detail to its average, which is smooth; this asks for the recording's amount of detail
     without saying which frame gets it."""
 
-    def __init__(self, dev, wins=(256, 512, 1024)):
-        self.s = [(n, torch.hann_window(n, device=dev)) for n in wins]
+    def __init__(self, dev, wins=(256, 512, 1024), bins=True):
+        self.s, self.bins = [(n, torch.hann_window(n, device=dev)) for n in wins], bins
 
     def __call__(self, y, ref):
         tot = 0.0
@@ -107,8 +107,60 @@ class Texture:
             a, b = a.log(), b.log()
             dt = lambda L: ((L[:, :, 1:] - L[:, :, :-1]).abs() * wt).sum(2) / wt.sum(2).clamp(min=1)
             df = lambda L: ((L[:, 1:, :] - L[:, :-1, :]).abs() * wf).sum(2) / wf.sum(2).clamp(min=1)
-            tot = tot + (dt(a) - dt(b)).abs().mean() + (df(a) - df(b)).abs().mean()
+            tot = tot + (dt(a) - dt(b)).abs().mean()
+            if self.bins:                                               # noise between the harmonics raises this one too
+                tot = tot + (df(a) - df(b)).abs().mean()
         return tot / len(self.s)
+
+
+class Harmonics:
+    """Match how deep the harmonics stand out in voiced frames, band by band. The log magnitude of a band ripples with
+    a period of one pitch; its Fourier component at the RECORDING's pitch period is the depth of that ripple, and noise
+    between the harmonics lowers it. `Texture` cannot tell the two apart: both are detail."""
+
+    def __init__(self, dev, wins=(1024, 2048), bands=((1000, 2500), (2500, 4000), (4000, 6000), (6000, 8000))):
+        self.bands = bands
+        self.s = []
+        for n in wins:
+            f, w = torch.arange(n // 2 + 1, device=dev) * SR / n, []
+            for lo, hi in bands:
+                t = torch.where((f >= lo) & (f < hi), torch.sin(math.pi * (f - lo) / (hi - lo)) ** 2, torch.zeros_like(f))
+                w.append(t / t.sum())
+            self.s.append((n, torch.hann_window(n, device=dev), torch.stack(w)))
+
+    @staticmethod
+    def pitch(x, win, n):
+        """Windowed frames [B, T, n] of the recording -> pitch period in samples [B, T], voiced [B, T]."""
+        X = torch.fft.rfft(x, 2 * n)
+        f = torch.arange(n + 1, device=x.device) * SR / (2 * n)
+        ac = torch.fft.irfft(X.abs().pow(2) * ((f >= 60) & (f <= 1000)))
+        ww = torch.fft.irfft(torch.fft.rfft(win, 2 * n).abs().pow(2))
+        lo, hi = SR // 400, SR // 70
+        r = ac[..., lo:hi] / ac[..., :1].clamp(min=1e-9) / (ww[lo:hi] / ww[0])
+        v, k = r.max(-1)
+        e = x.pow(2).mean(-1)
+        return k + lo, (v > 0.6) & (e > e.amax(1, keepdim=True) * 1e-3)
+
+    def depth(self, y, ref):
+        """-> [(depth of y, depth of ref)] per window size, each [voiced frames, bands], in nepers."""
+        out = []
+        for n, win, w in self.s:
+            fy, fr = (x.unfold(1, n, n // 4) * win for x in (y, ref))
+            with torch.no_grad():
+                T, voiced = self.pitch(fr, win, n)
+            rot = torch.exp(-2j * math.pi * torch.arange(n // 2 + 1, device=y.device)[None] * T[voiced][:, None] / n)
+            d = []
+            for x in (fy, fr):
+                L = torch.fft.rfft(x[voiced]).abs().clamp(min=1e-5).log()
+                m = L @ w.T                                              # the band's own level, taken out
+                z = (L * rot) @ w.T.to(rot.dtype) - m * (rot @ w.T.to(rot.dtype))
+                d.append(2 * z.abs())
+            out.append(tuple(d))
+        return out
+
+    def __call__(self, y, ref):
+        p = [(a - b).abs().mean() for a, b in self.depth(y, ref) if len(a)]
+        return sum(p) / len(p) if p else y.sum() * 0.0
 
 
 def grain(y, lo=5000, hi=11000, n=512):
@@ -132,7 +184,7 @@ def mel_fn(dev):
 
 
 @torch.no_grad()
-def evaluate(G, fz, batches, mm, mel, E=None):
+def evaluate(G, fz, batches, mm, mel, E=None, hm=None):
     G.eval()
     acc = {}
     for b in batches:
@@ -147,6 +199,9 @@ def evaluate(G, fz, batches, mm, mel, E=None):
         for k, v in (('ml', mm(g, y)), ('mel', (mel(g) - mel(y)).abs().mean()), ('mel_released', (mel(g) - mel(fz.released(codes))).abs().mean()),
                      ('db', 10 * torch.log10(g.pow(2).mean() / y.pow(2).mean().clamp(min=1e-9))), ('grain', grain(g)), ('grain_lo', grain(g, 300, 4000))):
             acc[k] = acc.get(k, 0.0) + float(v) / len(batches)
+        if hm is not None:                                              # depth of the harmonics in 4 to 8 kHz over the recording's
+            h, r = hm.depth(g, y)[0]
+            acc['harm'] = acc.get('harm', 0.0) + float(h[:, 2:].mean() / r[:, 2:].mean()) / len(batches)
     G.train()
     return {k: round(v, 4) for k, v in acc.items()}
 
@@ -172,6 +227,7 @@ def main():
     ap.add_argument('--stay', type=float, default=1.0, help='weight of the pull toward the released encoder (with --encoder)')
     ap.add_argument('--lm-codes', type=float, default=0.0, help="share of crops with the language model's codes (see the docstring)")
     ap.add_argument('--d-warmup', type=int, default=0, help='steps in which only the discriminators train')
+    ap.add_argument('--tx-time', action='store_true', help='texture loss over time only, not over neighbouring bins')
     ap.add_argument('--no-gan', action='store_true')
     ap.add_argument('--hinge', action='store_true', help='hinge GAN losses instead of least squares')
     ap.add_argument('--seg', type=int, default=48000, help='samples of each crop the discriminators see')
@@ -219,7 +275,8 @@ def main():
     dev_batches = [tuple(x.to(dev) for x in dev_set.batch(drng, 250, 16)) for _ in range(6)]
     drng = random.Random(1234)                                         # the same crops, the model's codes
     dev_lm = [tuple(x.to(dev) for x in dev_set.batch(drng, 250, 16, lm=1.0)) for _ in range(6)] if use_lm else []
-    mm, mel, ms, tx = MultiMel(dev), mel_fn(dev), MultiSTFT(dev), Texture(dev)
+    mm, mel, ms, tx = MultiMel(dev), mel_fn(dev), MultiSTFT(dev), Texture(dev, bins=not a.tx_time)
+    hm = Harmonics(dev)
     with torch.no_grad():                                             # what the released decoder scores on the same clips
         ref = {'ml': 0.0, 'mel': 0.0, 'db': 0.0}
         for b in dev_batches:
@@ -231,6 +288,8 @@ def main():
             ref['ml'] += float(mm(ty, y)) / len(dev_batches)
             ref['mel'] += float((mel(ty) - mel(y)).abs().mean()) / len(dev_batches)
             ref['db'] += float(10 * torch.log10(ty.pow(2).mean() / y.pow(2).mean().clamp(min=1e-9))) / len(dev_batches)
+            h, r = hm.depth(ty, y)[0]
+            ref['harm'] = ref.get('harm', 0.0) + float(h[:, 2:].mean() / r[:, 2:].mean()) / len(dev_batches)
             ref['grain'] = ref.get('grain', 0.0) + float(grain(ty)) / len(dev_batches)
             ref['grain_recording'] = ref.get('grain_recording', 0.0) + float(grain(y)) / len(dev_batches)
             ref['grain_lo_recording'] = ref.get('grain_lo_recording', 0.0) + float(grain(y, 300, 4000)) / len(dev_batches)
@@ -287,6 +346,8 @@ def main():
             parts['st'] = ms(y, yr)
         if W.get('tx'):
             parts['tx'] = tx(y, yr)
+        if W.get('hm'):
+            parts['hm'] = hm(y, yr)
         for g in opt.param_groups:
             g['lr'] = g['base'] * sched(max(step - a.d_warmup, 0))
         if D is not None:
@@ -332,9 +393,9 @@ def main():
             r = {'step': step, 'lr': round(a.lr * sched(step), 7), 's_per_step': round((time.time() - t0) / step, 3), **{k: round(v / 100, 4) for k, v in run.items()}}
             run = {}
             if step % a.eval_every == 0 or step == a.steps:
-                r['dev'] = evaluate(ema, fz, dev_batches, mm, mel, ema_e)
+                r['dev'] = evaluate(ema, fz, dev_batches, mm, mel, ema_e, hm)
                 if dev_lm:
-                    r['dev_lm'] = evaluate(ema, fz, dev_lm, mm, mel)
+                    r['dev_lm'] = evaluate(ema, fz, dev_lm, mm, mel, None, hm)
                 keep(f'{a.out}/last.tmp', step)
                 os.replace(f'{a.out}/last.tmp', f'{a.out}/last.pt')
                 if step % a.keep_every == 0 or step == a.steps:

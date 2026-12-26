@@ -38,7 +38,7 @@ Each clip was encoded and decoded with the released codec, then held against its
 | `parts.py` | the decoder taken apart: the frozen pieces, the trainable backbone, save and load |
 | `data.py` | reads what `prep.py` wrote; crops of one length, so nothing is padded |
 | `disc.py` | multi-period and multi-resolution discriminators |
-| `train.py` | the training loop (multi-scale log-mel, multi-resolution STFT `st`, texture `tx`, least-squares GAN, feature matching, EMA); `--lm-codes` mixes in the model's codes |
+| `train.py` | the training loop (multi-scale log-mel, multi-resolution STFT `st`, texture `tx`, harmonics `hm`, least-squares GAN, feature matching, EMA); `--lm-codes` mixes in the model's codes |
 | `check.py` | decodes prepared codes with a decoder and counts dropouts and shortfalls against the recordings; `--robotic` adds a robotic-speech scorer, `--encoder` re-encodes first |
 | `decode.py` | decodes language-model takes with a decoder, for listening |
 | `export.py` | a checkpoint to `config.json` + `model.safetensors`, read back the way the server reads it |
@@ -103,6 +103,15 @@ python -m finetune.decoder.train --data /data/dec --out /runs/tx --mix studio=1 
 | trained on recordings, mel only | 6.40 | 4.42 | fuzzy |
 | model codes, mel only | 6.32 | 4.43 | too smooth, digital artifact |
 | model codes, mel + STFT + texture + GAN, 8,000 steps | 7.57 | 6.68 | chosen on this page, reverted after 75 minutes in production |
+
+Two options were added after the revert. Neither has produced a decoder that beat the released one by ear.
+
+- **`hm` (harmonics loss, `--w ...,hm=N`).** Texture cannot tell clear harmonics from noise between them: both are
+  detail. `hm` matches how deep the harmonics stand out in voiced frames, in four bands from 1 to 8 kHz, at the
+  recording's own pitch.
+- **`--tx-time`** keeps the texture loss over time and drops it over neighbouring bins, which noise also raises.
+- Every evaluation prints `harm`: the depth of the harmonics in 4 to 8 kHz, over the recording's. Every decoder
+  tuned so far reads below the released one.
 
 On 31 held-out clips with real codes the chosen decoder drops no word (released: 1 clip) and reads 16.5 / 28.8
 shortfalls a minute (released 28.6 / 59.3). It is 3.1 hours of one voice: the other voices and Mandarin were checked
